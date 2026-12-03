@@ -481,9 +481,11 @@ export default function DashboardAdmin({
           </div>
           <div className="kp-soci">
             {(() => {
+              // La commissione dell'agente socio sta dalla sua parte, non da
+              // quella di chi ha referenziato il lead.
               const quote = [
-                (totals.pell || 0) + (totals.agPell || 0),
-                (totals.giov || 0) + (totals.agGiov || 0)
+                (totals.pell || 0),
+                (totals.giov || 0) + (totals.agAdmin || 0)
               ];
               const tot = quote[0] + quote[1];
               if (tot <= 0) return null;
@@ -496,8 +498,8 @@ export default function DashboardAdmin({
               );
             })()}
             {[
-              ['Pellegrino', (totals.pell || 0) + (totals.agPell || 0), totals.pell, totals.agPell, RAMPA_NAVY[4]],
-              ['Giovanni', (totals.giov || 0) + (totals.agGiov || 0), totals.giov, totals.agGiov, theme.accento.fill]
+              ['Pellegrino', (totals.pell || 0), totals.pell, 0, RAMPA_NAVY[4]],
+              ['Giovanni', (totals.giov || 0) + (totals.agAdmin || 0), totals.giov, totals.agAdmin, theme.accento.fill]
             ].map(([nome, tot, kp, ag, tinta]) => (
               <div key={nome} className="kp-socio">
                 <div className="kp-socio-testa">

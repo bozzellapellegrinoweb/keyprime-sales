@@ -40,7 +40,7 @@ const dati = {
   periodSales: lead,
   vendite,
   totals: { valore: somma(lead, s => Number(s.valore || 0)), comm, ag, sg: 0, netto,
-            pell: netto * 0.7, giov: netto * 0.3, agPell: 0, agGiov: 0 },
+            pell: netto * 0.7, giov: netto * 0.3, agAdmin: 0 },
   byStato: ['lead', 'trattativa', 'EOI', 'venduto', 'incassato']
     .reduce((a, st) => { a[st] = lead.filter(s => (s.stato || 'lead') === st); return a; }, {}),
   byAgente: { ...perChiave(lead, 'agente'), 'Alessandro Banfi': -2 },

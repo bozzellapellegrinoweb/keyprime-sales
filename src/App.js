@@ -443,12 +443,12 @@ const generateDashboardPDF = (totals, sales, vendite, byAgente, byZona) => {
       <div class="commission-label">Agenti 70%</div>
     </div>
     <div class="commission-item">
-      <div class="commission-value" style="color: #22C55E">${fmt(totals.pell + totals.agPell)}</div>
-      <div class="commission-label">Pellegrino (KP ${fmt(totals.pell)} + ag. ${fmt(totals.agPell)})</div>
+      <div class="commission-value" style="color: #22C55E">${fmt(totals.pell)}</div>
+      <div class="commission-label">Pellegrino (quota societaria)</div>
     </div>
     <div class="commission-item">
-      <div class="commission-value" style="color: #F97316">${fmt(totals.giov + totals.agGiov)}</div>
-      <div class="commission-label">Giovanni (KP ${fmt(totals.giov)} + ag. ${fmt(totals.agGiov)})</div>
+      <div class="commission-value" style="color: #F97316">${fmt(totals.giov + totals.agAdmin)}</div>
+      <div class="commission-label">Giovanni (quota ${fmt(totals.giov)} + agente ${fmt(totals.agAdmin)})</div>
     </div>
   </div>
   
@@ -1673,8 +1673,13 @@ export default function App() {
       if (tn) {
         const { data: tu } = await supabase.rpc('team_visibile').select('*').eq('nome', tn).maybeSingle();
         if (tu) {
-          const isAdmin = tu.ruolo === 'agente_admin';
-          const agRate = isAdmin ? (s.referente === 'Giovanni' ? 0.7 : 0.3) : (s.agente && tu.nome === s.agente ? 0.7 : 0.3);
+          // Stessa regola del resto del portale, non una copia a mano: le
+          // versioni sparse divergevano, e questa diceva all'agente una cifra
+          // diversa da quella sulla sua dashboard.
+          const eSegnalatore = tu.nome === s.segnalatore && tu.nome !== s.agente;
+          const agRate = eSegnalatore
+            ? leadLib.QUOTA_SEGNALATORE / 100
+            : leadLib.percentualeAgente(s, tu) / 100;
           const ca = Number(s.valore) * (s.commission_pct || 5) / 100 * agRate;
           await sendPushNotification(`💰 Commissione pagata!`, `${s.progetto}: ${fmt(ca)} AED`, APP_URL, { type: 'user', username: tu.username });
           if (tu.email) await sendEmail(tu.email, '💰 Commissione Pagata!',
@@ -2585,8 +2590,15 @@ export default function App() {
       const isAgenteAdmin = agentUser?.ruolo === 'agente_admin';
       let ag, sg, p, g;
       if (isAgenteAdmin) {
-        if (s.referente === 'Giovanni') { ag = c * 0.7; sg = 0; g = 0; p = c * 0.3; }
-        else { ag = c * 0.3; sg = 0; g = 0; p = c * 0.7; }
+        // Il segnalatore prende il 30% del totale, e lo prende per primo:
+        // quello che resta si divide 70-30 fra i soci. Prima era azzerato
+        // (`sg = 0`), quindi su una vendita con segnalatore i suoi soldi
+        // restavano nelle quote dei soci e non li vedeva nessuno.
+        sg = s.segnalatore ? c * (leadLib.QUOTA_SEGNALATORE / 100) : 0;
+        const resto = c - sg;
+        g = 0;
+        if (s.referente === 'Giovanni') { ag = resto * 0.7; p = resto * 0.3; }
+        else { ag = resto * 0.3; p = resto * 0.7; }
       } else {
         // 70% standard, o la percentuale personalizzata dell'agente
         const pctAgente = leadLib.percentualeAgente(s, agentUser) / 100;
@@ -2597,18 +2609,22 @@ export default function App() {
         g = s.referente === 'Giovanni' ? nr * 0.7 : (s.referente === 'Pellegrino' ? nr * 0.3 : 0);
       }
       const n = isAgenteAdmin ? 0 : (c - ag - (s.segnalatore ? c * 0.3 : 0));
-      return { c, ag, sg: s.segnalatore && !isAgenteAdmin ? c * 0.3 : 0, n, p, g, isAgenteAdmin };
+      return { c, ag, sg, n, p, g, isAgenteAdmin };
     };
 
     // valore potenziale = tutti i lead; commissioni = SOLO venduto/incassato
     const volPotenziale = periodSales.reduce((sum, s) => sum + Number(s.valore || 0), 0);
     const commTotals = vendite.reduce((a, s) => {
       const { c, ag, sg, n, p, g, isAgenteAdmin } = calcCommission(s);
-      const agRef = s.referente || '';
-      return { comm: a.comm + c, ag: a.ag + ag, sg: a.sg + sg, netto: a.netto + n, pell: a.pell + p, giov: a.giov + g,
-        agPell: a.agPell + (isAgenteAdmin && agRef === 'Pellegrino' ? ag : 0),
-        agGiov: a.agGiov + (isAgenteAdmin && agRef === 'Giovanni' ? ag : 0) };
-    }, { comm: 0, ag: 0, sg: 0, netto: 0, pell: 0, giov: 0, agPell: 0, agGiov: 0 });
+      // agAdmin: la commissione che l'agente socio guadagna come agente.
+      // Prima era divisa in agPell/agGiov a seconda del REFERENTE e sommata
+      // alla card di quel socio: cosi' i soldi di Giovanni finivano sulla
+      // card di Pellegrino ogni volta che il lead era di Pellegrino, e i due
+      // non si trovavano mai sui conti.
+      return { comm: a.comm + c, ag: a.ag + ag, sg: a.sg + sg, netto: a.netto + n,
+        pell: a.pell + p, giov: a.giov + g,
+        agAdmin: a.agAdmin + (isAgenteAdmin ? ag : 0) };
+    }, { comm: 0, ag: 0, sg: 0, netto: 0, pell: 0, giov: 0, agAdmin: 0 });
     const totals = { valore: volPotenziale, ...commTotals };
     
     const volTrattativa = periodSales.filter(s => s.stato === 'trattativa').reduce((sum, s) => sum + Number(s.valore || 0), 0);
@@ -2929,20 +2945,20 @@ export default function App() {
                   </Card>
                   <Card className="border-zinc-700">
                     <p className="text-zinc-400 text-sm">💰 Pellegrino</p>
-                    <p className="text-2xl font-bold text-ink mt-2">{fmt(totals.pell + totals.agPell)}</p>
-                    <p className="text-zinc-500 text-xs mt-1">Totale reale</p>
+                    <p className="text-2xl font-bold text-ink mt-2">{fmt(totals.pell)}</p>
+                    <p className="text-zinc-500 text-xs mt-1">Quota societaria</p>
                     <div className="mt-2 pt-2 border-t border-zinc-700/50 space-y-1">
-                      <div className="flex justify-between text-xs"><span className="text-zinc-500">Quota KeyPrime</span><span className="text-zinc-400">{fmt(totals.pell)}</span></div>
-                      {totals.agPell > 0 && <div className="flex justify-between text-xs"><span className="text-zinc-500">Comm. agente</span><span className="text-zinc-400">{fmt(totals.agPell)}</span></div>}
+                      <div className="flex justify-between text-xs"><span className="text-zinc-500">Su lead propri (70%)</span><span className="text-zinc-400">—</span></div>
+                      <div className="flex justify-between text-xs"><span className="text-zinc-500">Su lead di Giovanni (30%)</span><span className="text-zinc-400">—</span></div>
                     </div>
                   </Card>
                   <Card className="border-zinc-700">
                     <p className="text-zinc-400 text-sm">💰 Giovanni</p>
-                    <p className="text-2xl font-bold text-ink mt-2">{fmt(totals.giov + totals.agGiov)}</p>
-                    <p className="text-zinc-500 text-xs mt-1">Totale reale</p>
+                    <p className="text-2xl font-bold text-ink mt-2">{fmt(totals.giov + totals.agAdmin)}</p>
+                    <p className="text-zinc-500 text-xs mt-1">Quota societaria + commissioni</p>
                     <div className="mt-2 pt-2 border-t border-zinc-700/50 space-y-1">
-                      <div className="flex justify-between text-xs"><span className="text-zinc-500">Quota KeyPrime</span><span className="text-zinc-400">{fmt(totals.giov)}</span></div>
-                      {totals.agGiov > 0 && <div className="flex justify-between text-xs"><span className="text-zinc-500">Comm. agente</span><span className="text-zinc-400">{fmt(totals.agGiov)}</span></div>}
+                      <div className="flex justify-between text-xs"><span className="text-zinc-500">Quota societaria</span><span className="text-zinc-400">{fmt(totals.giov)}</span></div>
+                      {totals.agAdmin > 0 && <div className="flex justify-between text-xs"><span className="text-zinc-500">Come agente</span><span className="text-zinc-400">{fmt(totals.agAdmin)}</span></div>}
                     </div>
                   </Card>
                   <Card>
