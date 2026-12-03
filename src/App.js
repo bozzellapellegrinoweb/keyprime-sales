@@ -81,7 +81,13 @@ const sendPushNotification = async (title, message, url = null, target = { type:
 };
 
 // Config
-const ADMIN_EMAIL = 'bozzellapellegrino@gmail.com';
+//
+// L'indirizzo dell'amministratore non sta piu' qui. `src/App.js` finisce nel
+// bundle, e il bundle e' pubblico: scriverlo in chiaro voleva dire regalare la
+// posta personale del titolare a chiunque apra il portale. Ora si dice solo
+// "avvisa l'amministratore", e l'indirizzo lo mette `/api/send-email`, che ha
+// sessione e `service_role`.
+const ADMIN = { ruolo: 'admin' };
 
 // Leaflet Config (no token needed - free!)
 // Mappa: i basemap CARTO hanno iniziato a marchiare i tile con "API KEY
@@ -154,6 +160,16 @@ const sendEmail = async (to, subject, html) => {
   if (!esito.ok) console.log('Email non inviata:', esito.error);
   return esito.ok;
 };
+// Da usare ogni volta che il destinatario e' una persona del team o
+// l'amministratore: si passa CHI avvisare (`{ username }`, `{ nome }` o
+// `{ ruolo: 'admin' }`) e l'indirizzo lo risolve il server. Cosi' il browser
+// non ha mai bisogno dei recapiti dei colleghi. `sendEmail` resta per gli
+// indirizzi che non sono del team, tipo quello di un cliente.
+const sendEmailA = async (destinatario, subject, html) => {
+  const esito = await apiKp.inviaEmailA(destinatario, subject, html);
+  if (!esito.ok) console.log('Email non inviata:', esito.error);
+  return esito.ok;
+};
 const APP_URL = 'https://portal.keyprimere.com';
 // ── Email template helpers ──────────────────────────────────────────────────
 const kpEmail = (accentColor, badge, title, rows, url = APP_URL) =>
@@ -168,20 +184,20 @@ const kpNote = (text) =>
 
 const notifyTaskCompleted = async (task, agentName) => {
   await sendPushNotification(`✅ Task completato: ${task.titolo}`, `Completato da: ${agentName}`, APP_URL, { type: 'admin' });
-  await sendEmail(ADMIN_EMAIL, `✅ Task completato: ${task.titolo}`,
+  await sendEmailA(ADMIN,`✅ Task completato: ${task.titolo}`,
     kpEmail('#10b981', 'Task', `✅ ${task.titolo}`,
       kpRow('Completato da', agentName)));
 };
 const notifyTaskNote = async (task, agentName, note) => {
   await sendPushNotification(`💬 Nota su: ${task.titolo}`, `${agentName}: ${note}`, APP_URL, { type: 'admin' });
-  await sendEmail(ADMIN_EMAIL, `💬 Nota: ${task.titolo}`,
+  await sendEmailA(ADMIN,`💬 Nota: ${task.titolo}`,
     kpEmail('#8b5cf6', 'Nota su task', task.titolo,
       kpRow('Da', agentName) + kpNote(note)));
 };
-const notifyNewTaskToAgent = async (task, agentEmail, agentUsername = null) => {
-  if (agentUsername) await sendPushNotification(`📋 Nuovo Task: ${task.titolo}`, `Priorità: ${task.priorita || 'normale'} | Scadenza: ${task.scadenza ? new Date(task.scadenza).toLocaleDateString('it-IT') : 'Nessuna'}`, APP_URL, { type: 'user', username: agentUsername });
-  if (!agentEmail) return;
-  await sendEmail(agentEmail, `📋 Nuovo Task: ${task.titolo}`,
+const notifyNewTaskToAgent = async (task, agentUsername = null) => {
+  if (!agentUsername) return;
+  await sendPushNotification(`📋 Nuovo Task: ${task.titolo}`, `Priorità: ${task.priorita || 'normale'} | Scadenza: ${task.scadenza ? new Date(task.scadenza).toLocaleDateString('it-IT') : 'Nessuna'}`, APP_URL, { type: 'user', username: agentUsername });
+  await sendEmailA({ username: agentUsername }, `📋 Nuovo Task: ${task.titolo}`,
     kpEmail('#8b5cf6', 'Nuovo Task Assegnato', task.titolo,
       kpRow('Priorità', task.priorita || 'Normale') +
       kpRow('Scadenza', task.scadenza ? new Date(task.scadenza).toLocaleDateString('it-IT') : 'Nessuna') +
@@ -190,7 +206,7 @@ const notifyNewTaskToAgent = async (task, agentEmail, agentUsername = null) => {
 const notifyNewSaleToAdmin = async (sale, agentName, userRole = 'agente') => {
   const roleLabel = userRole === 'segnalatore' ? 'Segnalatore' : 'Agente';
   await sendPushNotification(`🎉 Vendita chiusa: ${sale.progetto}`, `${sale.valore ? sale.valore.toLocaleString() : 0} AED — ${agentName}`, APP_URL, { type: 'admin' });
-  await sendEmail(ADMIN_EMAIL, `🎉 Nuova Vendita: ${sale.progetto}`,
+  await sendEmailA(ADMIN,`🎉 Nuova Vendita: ${sale.progetto}`,
     kpEmail('#10b981', 'Nuova Vendita Chiusa', sale.progetto,
       kpBig(`${sale.valore ? Number(sale.valore).toLocaleString('it-IT') : 0} AED`, '#10b981') +
       kpRow(roleLabel, agentName) +
@@ -199,7 +215,7 @@ const notifyNewSaleToAdmin = async (sale, agentName, userRole = 'agente') => {
 const notifyNewLeadToAdmin = async (lead, agentName, userRole = 'agente') => {
   const roleLabel = userRole === 'segnalatore' ? 'Segnalatore' : 'Agente';
   await sendPushNotification(`🎯 Nuovo Lead: ${lead.progetto}`, `Zona: ${lead.zona || 'N/A'} — ${agentName}`, APP_URL, { type: 'admin' });
-  await sendEmail(ADMIN_EMAIL, `🎯 Nuovo Lead: ${lead.progetto}`,
+  await sendEmailA(ADMIN,`🎯 Nuovo Lead: ${lead.progetto}`,
     kpEmail('#3b82f6', 'Nuovo Lead', lead.progetto,
       kpRow('Zona', lead.zona || 'N/A') +
       kpRow(roleLabel, agentName)));
@@ -208,7 +224,7 @@ const notifyNewClienteToAdmin = async (cliente, agentName, userRole = 'agente') 
   const roleLabel = userRole === 'segnalatore' ? 'Segnalatore' : 'Agente';
   const nomeCompleto = `${cliente.nome} ${cliente.cognome || ''}`.trim();
   await sendPushNotification(`👤 Nuovo contatto: ${nomeCompleto}`, `${roleLabel}: ${agentName} | ${cliente.telefono || cliente.email || ''}`, APP_URL, { type: 'admin' });
-  await sendEmail(ADMIN_EMAIL, `👤 Nuovo Contatto: ${nomeCompleto}`,
+  await sendEmailA(ADMIN,`👤 Nuovo Contatto: ${nomeCompleto}`,
     kpEmail('#f59e0b', 'Nuovo Contatto', nomeCompleto,
       kpRow('Telefono', cliente.telefono || 'N/A') +
       kpRow('Email', cliente.email || 'N/A') +
@@ -224,10 +240,10 @@ const notifySegnalatoreConfermaInserimento = async (email, username, tipo, nome)
     kpEmail(color, `${tipo} Inserito`, nome,
       kpNote('Il tuo inserimento è stato ricevuto e sarà gestito dal team KeyPrime.')));
 };
-const notifySegnalatoreLeadVenduto = async (sale, segnalatoreUsername = null, segnalatoreEmail = null) => {
-  if (segnalatoreUsername) await sendPushNotification(`🎉 Tuo lead venduto!`, `${sale.progetto}: ${sale.valore ? sale.valore.toLocaleString() : 'N/A'} AED`, APP_URL, { type: 'user', username: segnalatoreUsername });
-  if (!segnalatoreEmail) return;
-  await sendEmail(segnalatoreEmail, `🎉 Lead Convertito in Vendita: ${sale.progetto}`,
+const notifySegnalatoreLeadVenduto = async (sale, segnalatoreUsername = null) => {
+  if (!segnalatoreUsername) return;
+  await sendPushNotification(`🎉 Tuo lead venduto!`, `${sale.progetto}: ${sale.valore ? sale.valore.toLocaleString() : 'N/A'} AED`, APP_URL, { type: 'user', username: segnalatoreUsername });
+  await sendEmailA({ username: segnalatoreUsername }, `🎉 Lead Convertito in Vendita: ${sale.progetto}`,
     kpEmail('#10b981', 'Il tuo lead è una vendita!', sale.progetto,
       kpBig(`${sale.valore ? Number(sale.valore).toLocaleString('it-IT') : 'N/A'} AED`, '#10b981') +
       kpNote('La tua commissione sarà calcolata e pagata a breve.')));
@@ -1641,8 +1657,8 @@ export default function App() {
     const updatedSale = { ...sale, valore: v, stato: 'venduto' };
     await notifyNewSaleToAdmin(updatedSale, sale?.agente || sale?.segnalatore || 'N/A', sale?.segnalatore && !sale?.agente ? 'segnalatore' : 'agente');
     if (sale?.segnalatore) {
-      const { data: sg } = await supabase.rpc('team_visibile').select('email, username').eq('nome', sale.segnalatore).maybeSingle();
-      if (sg) await notifySegnalatoreLeadVenduto(updatedSale, sg.username, sg.email);
+      const { data: sg } = await supabase.rpc('team_visibile').select('username').eq('nome', sale.segnalatore).maybeSingle();
+      if (sg) await notifySegnalatoreLeadVenduto(updatedSale, sg.username);
     }
     setConvertingSale(null); setShowLeadDetail(null); showToast('Vendita confermata!'); loadSales(); loadClienti();
   };
@@ -1654,15 +1670,15 @@ export default function App() {
     if (u.stato === 'vinto' && s?.stato !== 'vinto') {
       await notifyNewSaleToAdmin(s, s.agente || s.segnalatore || 'N/A', s?.segnalatore && !s?.agente ? 'segnalatore' : 'agente');
       if (s?.segnalatore) {
-        const { data: sg } = await supabase.rpc('team_visibile').select('email, username').eq('nome', s.segnalatore).maybeSingle();
-        if (sg) await notifySegnalatoreLeadVenduto(s, sg.username, sg.email);
+        const { data: sg } = await supabase.rpc('team_visibile').select('username').eq('nome', s.segnalatore).maybeSingle();
+        if (sg) await notifySegnalatoreLeadVenduto(s, sg.username);
       }
     }
     
     // Notifica push + email per lead incassato
     if (u.stato === 'incassato' && s?.stato !== 'incassato') {
       await sendPushNotification(`💰 Incasso: ${s.progetto}`, `${fmt(s.valore)} AED registrato`, APP_URL, { type: 'admin' });
-      await sendEmail(ADMIN_EMAIL, `💰 Incasso: ${s.progetto}`,
+      await sendEmailA(ADMIN,`💰 Incasso: ${s.progetto}`,
         kpEmail('#10b981', 'Incasso Registrato', s.progetto,
           kpBig(`${fmt(s.valore)} AED`, '#10b981') +
           kpRow('Agente', s.agente || s.segnalatore || 'N/A')));
@@ -1671,7 +1687,7 @@ export default function App() {
     if (u.pagato === true && !s?.pagato) {
       const tn = s.agente || s.segnalatore;
       if (tn) {
-        const { data: tu } = await supabase.rpc('team_visibile').select('*').eq('nome', tn).maybeSingle();
+        const { data: tu } = await supabase.rpc('team_visibile').select('nome, ruolo, username').eq('nome', tn).maybeSingle();
         if (tu) {
           // Stessa regola del resto del portale, non una copia a mano: le
           // versioni sparse divergevano, e questa diceva all'agente una cifra
@@ -1682,7 +1698,7 @@ export default function App() {
             : leadLib.percentualeAgente(s, tu) / 100;
           const ca = Number(s.valore) * (s.commission_pct || 5) / 100 * agRate;
           await sendPushNotification(`💰 Commissione pagata!`, `${s.progetto}: ${fmt(ca)} AED`, APP_URL, { type: 'user', username: tu.username });
-          if (tu.email) await sendEmail(tu.email, '💰 Commissione Pagata!',
+          await sendEmailA({ username: tu.username }, '💰 Commissione Pagata!',
             kpEmail('#f59e0b', 'Commissione Pagata', s.progetto,
               kpBig(`${fmt(ca)} AED`, '#f59e0b') +
               kpNote('Il pagamento è stato registrato. Grazie per il tuo lavoro!')));
@@ -1783,8 +1799,8 @@ export default function App() {
     await supabase.from('tasks').insert([{ ...d, created_by: user?.nome }]);
     // Notifica push + email per nuovo task assegnato
     if (d.assegnato_a) {
-      const { data: agentData } = await supabase.rpc('team_visibile').select('email, username').eq('nome', d.assegnato_a).maybeSingle();
-      await notifyNewTaskToAgent(d, agentData?.email, agentData?.username);
+      const { data: agentData } = await supabase.rpc('team_visibile').select('username').eq('nome', d.assegnato_a).maybeSingle();
+      await notifyNewTaskToAgent(d, agentData?.username);
     }
     loadTasks(); setShowTaskModal(null); showToast('Task creato');
   };

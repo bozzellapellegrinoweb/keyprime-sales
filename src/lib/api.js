@@ -47,6 +47,15 @@ export function inviaEmail(to, subject, html) {
   return chiama('/api/send-email', { to, subject, html });
 }
 
+// Come `inviaEmail`, ma si dice CHI avvisare invece di a quale indirizzo:
+// `{ username }`, `{ nome }` oppure `{ ruolo: 'admin' }`. L'indirizzo lo
+// risolve il server, che ha sessione e `service_role`. Da preferire sempre
+// quando il destinatario e' una persona del team: cosi' il browser non ha
+// mai bisogno di conoscere i recapiti dei colleghi.
+export function inviaEmailA(destinatario, subject, html) {
+  return chiama('/api/send-email', { destinatario, subject, html });
+}
+
 export function inviaPush(title, message, url = null, target = { type: 'admin' }) {
   return chiama('/api/send-push', { title, message, url, target });
 }

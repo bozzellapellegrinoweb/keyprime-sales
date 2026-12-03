@@ -26,10 +26,28 @@ import { APP_URL } from '../_lib/notify.mjs';
 
 const MAX_PER_GIRO = 25;
 
+// GHL tiene DUE blocchi di attribuzione: `attributionSource` e' il primo
+// contatto, `lastAttributionSource` l'ultimo. Non sono intercambiabili e
+// nessuno dei due e' completo. Misurato su una scheda vera (lead ads Meta di
+// giugno, contatto mpvl4tYg2ZhLMogoW0S0): `utmKeyword` — che porta l'id della
+// creativita' — c'e' nel primo e vale `null` nel secondo. Prendere un blocco
+// solo, com'era prima (`last || first`), buttava via l'id dell'annuncio.
+// Qui si fondono campo per campo: vince l'ultimo contatto dove ha un valore,
+// il primo riempie i buchi.
+function unisciAttribuzione(primo, ultimo) {
+  const unito = { ...(primo || {}) };
+  for (const [chiave, valore] of Object.entries(ultimo || {})) {
+    if (valore !== undefined && valore !== null && String(valore).trim() !== '') {
+      unito[chiave] = valore;
+    }
+  }
+  return unito;
+}
+
 // Da scheda contatto GHL al corpo che /api/ghl/webhook sa gia' leggere.
 // Esportata per poterla provare su schede vere senza creare lead.
 export function aPayload(c) {
-  const a = c.lastAttributionSource || c.attributionSource || {};
+  const a = unisciAttribuzione(c.attributionSource, c.lastAttributionSource);
 
   // I campi personalizzati arrivano come [{id, value}]: senza le definizioni
   // non si sa quale sia quale, ma il testo libero e' quasi sempre la
@@ -68,11 +86,41 @@ export function aPayload(c) {
     utm_campaign: a.campaign || null,
     utm_content: a.utmContent || null,
     utm_term: a.utmTerm || null,
-    // utmKeyword e' l'id dell'annuncio nelle lead ads Meta; mediumId e' il
-    // modulo. Il primo identifica la creativita', che e' quello che serve.
-    ad_id: a.utmKeyword || a.mediumId || null,
+    // Serve l'id della CREATIVITA'. `adId` lo porta quando GHL lo compila;
+    // sulle lead ads Meta arriva invece in `utmKeyword`, e `utmTerm` tiene lo
+    // stesso valore in entrambi i blocchi, quindi fa da rete.
+    // `mediumId` e' escluso di proposito: e' l'id del MODULO, identico per
+    // ogni lead dello stesso form. In una colonna che si chiama `ad_id`
+    // falserebbe qualunque confronto fra annunci, e un buco onesto e' meglio
+    // di una costante che sembra un dato.
+    ad_id: a.adId || a.utmKeyword || a.utmTerm || null,
     landing: a.url || null
   };
+}
+
+// Marca che il giro e' stato fatto, anche quando non c'era niente da
+// importare.
+//
+// Serve perche' la riga in `ghl_sync_log` la scrive solo chi ha creato
+// qualcosa (`if (creati)` in fondo): senza questo campo, "ha girato e non ha
+// trovato nulla" e "non gira piu'" sono indistinguibili. Il 3/12 il log era
+// fermo da nove giorni e sembrava una catena morta, mentre era solo un periodo
+// senza lead nuovi — ma con le campagne attive quella stessa immagine sarebbe
+// un giorno di lead persi, e nessuno se ne accorgerebbe.
+//
+// Sta in `app_settings` e non nel log perche' il giro parte ogni due minuti
+// col portale aperto: una riga per giro gonfierebbe la tabella per niente.
+// Si scrive solo dopo che GHL ha risposto, quindi vale "ultimo giro andato a
+// buon fine": se GHL e' irraggiungibile il campo resta indietro, ed e' giusto
+// cosi'.
+// Esportata per poterla provare senza chiamare GHL, come `aPayload`.
+export async function segnaGiro(supabase, conf, ultimoContattoIso) {
+  await supabase.from('app_settings')
+    .update({
+      value: { ...conf, ultimo_contatto_iso: ultimoContattoIso, ultimo_giro_iso: new Date().toISOString() },
+      updated_at: new Date().toISOString()
+    })
+    .eq('key', 'ghl_pull');
 }
 
 export default async function handler(req, res) {
@@ -124,6 +172,7 @@ export default async function handler(req, res) {
   }
 
   if (!contatti.length) {
+    await segnaGiro(supabase, conf, sentinella);
     return res.status(200).json({ ok: true, importati: 0, da: sentinella });
   }
 
@@ -168,11 +217,7 @@ export default async function handler(req, res) {
     }
   }
 
-  if (avanzamento !== sentinella) {
-    await supabase.from('app_settings')
-      .update({ value: { ...conf, ultimo_contatto_iso: avanzamento }, updated_at: new Date().toISOString() })
-      .eq('key', 'ghl_pull');
-  }
+  await segnaGiro(supabase, conf, avanzamento);
 
   const creati = esiti.filter((e) => e.esito === 'creato').length;
   if (creati) {
