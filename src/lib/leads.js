@@ -6,6 +6,7 @@
 // prima di uno toccato ieri.
 
 import { supabase } from './supabaseClient';
+import { percentualeAgente } from './commissioni';
 import { getToken } from './auth';
 
 export const SLA_PREDEFINITO = {
@@ -247,38 +248,19 @@ export async function caricaImpostazioni() {
 
 // --- Commissioni ------------------------------------------------------------
 
-// Il segnalatore prende il 30% della commissione totale, e lo prende per
-// primo: quello che resta si divide fra i soci. Non e' una quota fra le
-// altre, e' una trattenuta a monte.
-export const QUOTA_SEGNALATORE = 30;
-
-// Quanto resta da dividere dopo aver pagato il segnalatore, in centesimi di
-// unita' (1 = tutto, 0.7 = il 70%).
-export function restoDopoSegnalatore(lead) {
-  return lead?.segnalatore ? 1 - QUOTA_SEGNALATORE / 100 : 1;
-}
-
-// Percentuale che spetta all'agente su un lead.
-// Default 70. L'override per persona vive su user_credentials.commission_pct.
-//
-// Per agente_admin vale la regola societaria legata al referente: 70 a chi ha
-// portato il lead, 30 all'altro socio. Se pero' c'e' un segnalatore, quel
-// 70-30 si applica a cio' che resta DOPO il suo 30%, non al totale: il costo
-// del segnalatore lo sopportano i due soci in proporzione.
-//
-// Esempio reale (Portside, 58.450 di commissione, referente Pellegrino,
-// segnalatore Edoardo): Edoardo 17.535, poi sui 40.915 rimasti Pellegrino il
-// 70% (28.640) e Giovanni il 30% (12.275). Giovanni passa quindi dal 30% al
-// 21% del totale, non perche' la regola sia cambiata ma perche' la base e'
-// diversa.
-export function percentualeAgente(lead, utenteAgente) {
-  if (utenteAgente?.ruolo === 'agente_admin') {
-    const quota = lead?.referente === 'Giovanni' ? 70 : 30;
-    return quota * restoDopoSegnalatore(lead);
-  }
-  const pct = utenteAgente?.commission_pct;
-  return pct === null || pct === undefined ? 70 : Number(pct);
-}
+// Le regole di ripartizione vivono in commissioni.js, senza dipendenze, cosi'
+// si possono provare davvero. Qui si ri-esportano perche' mezzo portale le
+// importa gia' da 'leads': spostare il codice non deve voler dire rincorrere
+// venti punti di chiamata.
+export {
+  QUOTA_SEGNALATORE,
+  restoDopoSegnalatore,
+  REFERENTE_LEAD_ADS,
+  QUOTA_AGENTE_LEAD_ADS,
+  eLeadAds,
+  percentualeAgente,
+  ripartizione
+} from './commissioni';
 
 export function commissioneAgente(lead, utenteAgente) {
   const venduto = lead?.stato === 'venduto' || lead?.stato === 'incassato';
