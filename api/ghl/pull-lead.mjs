@@ -98,6 +98,31 @@ export function aPayload(c) {
   };
 }
 
+// Marca che il giro e' stato fatto, anche quando non c'era niente da
+// importare.
+//
+// Serve perche' la riga in `ghl_sync_log` la scrive solo chi ha creato
+// qualcosa (`if (creati)` in fondo): senza questo campo, "ha girato e non ha
+// trovato nulla" e "non gira piu'" sono indistinguibili. Il 3/12 il log era
+// fermo da nove giorni e sembrava una catena morta, mentre era solo un periodo
+// senza lead nuovi — ma con le campagne attive quella stessa immagine sarebbe
+// un giorno di lead persi, e nessuno se ne accorgerebbe.
+//
+// Sta in `app_settings` e non nel log perche' il giro parte ogni due minuti
+// col portale aperto: una riga per giro gonfierebbe la tabella per niente.
+// Si scrive solo dopo che GHL ha risposto, quindi vale "ultimo giro andato a
+// buon fine": se GHL e' irraggiungibile il campo resta indietro, ed e' giusto
+// cosi'.
+// Esportata per poterla provare senza chiamare GHL, come `aPayload`.
+export async function segnaGiro(supabase, conf, ultimoContattoIso) {
+  await supabase.from('app_settings')
+    .update({
+      value: { ...conf, ultimo_contatto_iso: ultimoContattoIso, ultimo_giro_iso: new Date().toISOString() },
+      updated_at: new Date().toISOString()
+    })
+    .eq('key', 'ghl_pull');
+}
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -147,6 +172,7 @@ export default async function handler(req, res) {
   }
 
   if (!contatti.length) {
+    await segnaGiro(supabase, conf, sentinella);
     return res.status(200).json({ ok: true, importati: 0, da: sentinella });
   }
 
@@ -191,11 +217,7 @@ export default async function handler(req, res) {
     }
   }
 
-  if (avanzamento !== sentinella) {
-    await supabase.from('app_settings')
-      .update({ value: { ...conf, ultimo_contatto_iso: avanzamento }, updated_at: new Date().toISOString() })
-      .eq('key', 'ghl_pull');
-  }
+  await segnaGiro(supabase, conf, avanzamento);
 
   const creati = esiti.filter((e) => e.esito === 'creato').length;
   if (creati) {

@@ -421,6 +421,17 @@ da' `must be a valid day of week`.
    avanza al `dateAdded` del contatto importato (valore 19:44:53, riga scritta
    alle 19:45:44). La nota dentro quel record parla ancora di "momento
    dell'attivazione": e' vecchia, non descrive piu' il comportamento.
+   **Il silenzio nel log non vuol dire catena morta.** La riga `pull_lead` la
+   scrive solo `if (creati)`, quindi un periodo senza lead nuovi non lascia
+   traccia. Il 3/12 il log era fermo da nove giorni e sembrava tutto rotto:
+   non lo era. Per distinguere "gira a vuoto" da "non gira piu'" c'e' ora
+   `app_settings.ghl_pull.ultimo_giro_iso`, scritto a **ogni** giro andato a
+   buon fine (`segnaGiro`, esportata e provabile senza GHL). Sta nel record e
+   non nel log perche' col portale aperto il giro parte ogni due minuti.
+   Quindi: per sapere se la catena e' viva si guarda quel campo, non il log.
+   Se resta indietro di ore mentre il portale e' stato aperto, o il cron
+   giornaliero non scatta o GHL non risponde — e in quel secondo caso in
+   `ghl_sync_log` c'e' una riga `pull_lead` con esito `errore`.
 6-ter. ~~Fuso della location da correggere a mano.~~ ~~Corretto, ma gli slot
    escono su Amsterdam.~~ **Chiuso il 24/11.** Location su `Asia/Dubai`, e i
    due calendari rifatti perche' quelli vecchi avevano catturato Amsterdam
