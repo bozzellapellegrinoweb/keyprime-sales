@@ -66,9 +66,24 @@ nome, ruolo, email, username, telefono (sono dodici persone che lavorano
 insieme, e gli username sono `nome.cognome`); sono riservate ad admin, o alla
 propria riga, le cose che un agente non deve sapere dei colleghi —
 `commission_pct`, `last_login_at`, `must_change_password`, `ghl_user_id`.
-Resta aperto che un membro loggato veda i recapiti dei colleghi: per toglierlo
-bisogna spostare lato server le notifiche che oggi leggono l'email del
-destinatario dal browser (`convertLeadToSale`, `updateSale`, `createTask`).
+**Le notifiche non passano piu' dal browser per sapere dove scrivere.**
+Prima `convertLeadToSale`, `updateSale` e `createTask` pescavano l'`email` del
+collega da `team_visibile()` solo per poterla passare a `/api/send-email`: un
+agente loggato si portava in casa i recapiti degli altri per far partire un
+avviso. Ora si dice **chi** avvisare e l'indirizzo lo risolve il server, che ha
+gia' sessione e `service_role`: `inviaEmailA(destinatario, ...)` nel client,
+`destinatario: { username } | { nome } | { ruolo: 'admin' }` nel corpo, e
+`risolviDestinatario()` in `api/send-email.mjs`. La risposta **non** riporta
+l'indirizzo, altrimenti il dato tornerebbe in circolo. `sendEmail(indirizzo,
+...)` resta per chi non e' del team — un cliente — e per la propria email
+(`notifySegnalatoreConfermaInserimento` manda a `user.email`, la propria, che
+non e' una fuga).
+
+Due letture di email restano, e sono volute: `src/lib/offertaPdf.js` mette i
+contatti dell'agente sull'offerta che il cliente riceve, e la pagina Team li
+elenca (`src/lib/auth.js`). Se un giorno si vuole chiudere anche quello, il
+punto non e' il codice ma `team_visibile()`, e va deciso: sono dodici persone
+che lavorano insieme.
 
 Le funzioni serverless non passano da qui: usano la `service_role`, che
 scavalca RLS. Verificato il 23/11 che sia configurata su Vercel
@@ -128,6 +143,15 @@ aperto su un indirizzo pubblico.
   (`git diff origin/main -- file | grep '^-'`).
 - **`build/` e `node_modules/` sono tracciati** in git. Prima di committare:
   `git checkout -- build node_modules`.
+- **Il `node_modules` tracciato e' incompleto, quindi un checkout pulito non
+  compila.** `pdf-lib` e' dichiarato in `package.json` (lo usa
+  `src/lib/offertaPdf.js`) ma le sue cartelle non sono nel commit: la build
+  muore con `Can't resolve 'pdf-lib'`. Non e' colpa di chi ha toccato il codice
+  — verificato mettendo le modifiche da parte, fallisce identico. Per compilare:
+  `npm install pdf-lib@^1.17.1 --no-save`, che non sporca `package.json`. In
+  produzione non si vede perche' Vercel installa da `package.json`; morde solo
+  in locale. La cura vera e' smettere di tracciare `node_modules`, ed e' una
+  decisione da prendere, non da infilare in una modifica di passaggio.
 - **Lo strumento `execute_sql` di Supabase va in timeout** sui blocchi lunghi
   (`do $$ ... $$`, tabelle temporanee). Le istruzioni brevi passano. Conviene
   spezzare.
@@ -383,10 +407,19 @@ da' `must be a valid day of week`.
 
 ## Cosa resta aperto
 
-1. **Notifiche che leggono i recapiti dal browser** (sopra): finche' ci sono,
-   un membro loggato vede le email dei colleghi. Si chiude spostando la
-   risoluzione del destinatario dentro `/api/send-email` e `/api/send-push`,
-   che hanno gia' sessione e `service_role`.
+1. ~~Notifiche che leggono i recapiti dal browser.~~ **Chiuso il 3/12** per il
+   percorso delle notifiche: si manda `destinatario`, non un indirizzo (sopra).
+   `/api/send-push` non era coinvolto, gia' prendeva `{ type, username }`.
+   **Resta una cosa da fare a mano, una volta**: impostare `ADMIN_EMAIL` fra le
+   variabili d'ambiente su Vercel. Finche' non c'e', `api/send-email.mjs`
+   ripiega sul vecchio valore scritto nel suo codice, quindi niente si rompe,
+   ma l'indirizzo e' ancora in chiaro nel repository — e la ragione per
+   togliercelo era proprio che non stesse scritto nei file.
+   Perche' contava: `ADMIN_EMAIL` era una costante in `src/App.js`, cioe' nel
+   **bundle pubblico**. Verificato scaricando `main.04f4b7c0.js` da
+   `portal.keyprimere.com`: 848 KB, e l'email personale del titolare dentro,
+   leggibile da chiunque. Non era un rischio teorico. Nel bundle ricompilato
+   non c'e' piu'.
 2. **`richieste`**: tabella creata, **funzioni di lettura/scrittura mancanti**
    (migrazione interrotta da un timeout). Senza quelle la tabella e' inerte.
 3. **Catena pubblicazione → vetrina** mai provata da capo a fondo: serve un
