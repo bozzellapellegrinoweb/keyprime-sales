@@ -167,6 +167,11 @@ export default async function handler(req, res) {
       inserted_by: 'GHL',
       inserted_as: 'admin',
       ghl_contact_id: lead.ghlContactId,
+      // Se il lead arriva da una campagna, l'ha pagato l'agenzia: nasce
+      // marcato "Lead Ads", che e' quello che fa scattare il 60-40 invece del
+      // 70-30. Senza questa riga qualcuno dovrebbe ricordarsi di metterlo a
+      // mano su ogni lead, e non succederebbe.
+      referente: lead.canale ? 'Lead Ads' : null,
       canale: lead.canale,
       campagna: lead.campagna,
       utm_source: lead.utmSource,

@@ -2603,28 +2603,37 @@ export default function App() {
     const calcCommission = (s) => {
       const c = Number(s.valore) * (s.commission_pct || 5) / 100;
       const agentUser = users.find(u => u.nome === s.agente && (u.ruolo === 'agente' || u.ruolo === 'agente_admin'));
-      const isAgenteAdmin = agentUser?.ruolo === 'agente_admin';
-      let ag, sg, p, g;
-      if (isAgenteAdmin) {
-        // Il segnalatore prende il 30% del totale, e lo prende per primo:
-        // quello che resta si divide 70-30 fra i soci. Prima era azzerato
-        // (`sg = 0`), quindi su una vendita con segnalatore i suoi soldi
-        // restavano nelle quote dei soci e non li vedeva nessuno.
-        sg = s.segnalatore ? c * (leadLib.QUOTA_SEGNALATORE / 100) : 0;
-        const resto = c - sg;
-        g = 0;
+      // Il segnalatore prende il 30% del totale e lo prende PER PRIMO: il suo
+      // costo lo sopportano in proporzione l'agente e KeyPrime, non solo
+      // KeyPrime. Prima, fuori dal ramo socio, 70 all'agente + 30 al
+      // segnalatore facevano 100 e all'agenzia non restava niente.
+      const sg = s.segnalatore ? c * (leadLib.QUOTA_SEGNALATORE / 100) : 0;
+      const resto = c - sg;
+
+      // Lead pagato dall'agenzia: non l'ha portato nessuno dei due soci,
+      // quindi niente regola societaria, nemmeno per Giovanni.
+      const leadAds = leadLib.eLeadAds(s);
+      const isAgenteAdmin = !leadAds && agentUser?.ruolo === 'agente_admin';
+
+      let ag = 0, p = 0, g = 0, n = 0;
+      if (leadAds) {
+        // 60% all'agente, il 40% resta netto KeyPrime e non si divide fra i
+        // soci: il lead l'ha comprato la societa'.
+        ag = s.agente ? c * (leadLib.percentualeAgente(s, agentUser) / 100) : 0;
+        n = resto - ag;
+      } else if (isAgenteAdmin) {
         if (s.referente === 'Giovanni') { ag = resto * 0.7; p = resto * 0.3; }
         else { ag = resto * 0.3; p = resto * 0.7; }
       } else {
-        // 70% standard, o la percentuale personalizzata dell'agente
-        const pctAgente = leadLib.percentualeAgente(s, agentUser) / 100;
-        ag = s.agente ? c * pctAgente : 0;
-        sg = s.segnalatore ? c * 0.3 : 0;
-        const nr = c - ag - sg;
+        // percentualeAgente porta gia' dentro la trattenuta del segnalatore.
+        ag = s.agente ? c * (leadLib.percentualeAgente(s, agentUser) / 100) : 0;
+        const nr = resto - ag;
         p = s.referente === 'Pellegrino' ? nr * 0.7 : (s.referente === 'Giovanni' ? nr * 0.3 : 0);
         g = s.referente === 'Giovanni' ? nr * 0.7 : (s.referente === 'Pellegrino' ? nr * 0.3 : 0);
+        // Senza referente il netto non ha un socio a cui andare: resta a KP
+        // invece di sparire, com'e' successo finora.
+        n = nr - p - g;
       }
-      const n = isAgenteAdmin ? 0 : (c - ag - (s.segnalatore ? c * 0.3 : 0));
       return { c, ag, sg, n, p, g, isAgenteAdmin };
     };
 
@@ -3337,10 +3346,11 @@ function VenditeTab({ sales, filters, setFilters, updateSale, deleteSale, loadin
                     </select>
                   </td>
                   <td className="px-4 py-3 text-center">
-                    <select value={s.referente || ''} onChange={(e) => updateSale(s.id, { referente: e.target.value || null })} className={`rounded px-2 py-1 text-xs font-medium min-w-[52px] focus:outline-none ${s.referente === 'Pellegrino' ? 'bg-green-500/20 text-green-400' : s.referente === 'Giovanni' ? 'bg-oro-500/20 text-oro-400' : 'bg-zinc-700/50 text-zinc-500'}`}>
+                    <select value={s.referente || ''} onChange={(e) => updateSale(s.id, { referente: e.target.value || null })} className={`rounded px-2 py-1 text-xs font-medium min-w-[52px] focus:outline-none ${s.referente === 'Pellegrino' ? 'bg-green-500/20 text-green-400' : s.referente === 'Giovanni' ? 'bg-oro-500/20 text-oro-400' : leadLib.eLeadAds(s) ? 'bg-blue-500/20 text-blue-300' : 'bg-zinc-700/50 text-zinc-500'}`}>
                       <option value="">-</option>
                       <option value="Pellegrino">P</option>
                       <option value="Giovanni">G</option>
+                      <option value={leadLib.REFERENTE_LEAD_ADS}>Ads</option>
                     </select>
                   </td>
                   <td className="px-4 py-3 text-center">
@@ -4390,9 +4400,12 @@ function AgentDetailView({ agent, sales, onBack }) {
   const vendite = agentSales.filter(s => s.stato === 'venduto' || s.stato === 'incassato');
   const totalVolume = agentSales.reduce((sum, s) => sum + Number(s.valore || 0), 0);
   const totalVendite = vendite.reduce((sum, s) => sum + Number(s.valore || 0), 0);
+  // Stessa regola del resto del portale. Era la quarta copia a mano: non
+  // conosceva il segnalatore ne' le lead della pubblicita', quindi la scheda
+  // dell'agente mostrava cifre diverse dalla sua dashboard.
   const getRate = (s) => {
-    if (agent.type === 'agente_admin') return s.referente === 'Giovanni' ? 0.7 : 0.3;
-    return agent.type === 'agente' ? 0.7 : 0.3;
+    if (agent.type === 'segnalatore') return leadLib.QUOTA_SEGNALATORE / 100;
+    return leadLib.percentualeAgente(s, { ruolo: agent.type, commission_pct: agent.commission_pct }) / 100;
   };
   const rate = agent.type === 'agente' ? 0.7 : 0.3;
   const totalComm = vendite.reduce((sum, s) => sum + (Number(s.valore || 0) * (s.commission_pct || 5) / 100 * getRate(s)), 0);
