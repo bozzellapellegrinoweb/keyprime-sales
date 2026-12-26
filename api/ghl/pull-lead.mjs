@@ -209,7 +209,12 @@ export async function eseguiGiro(supabase) {
       const corpo = await r.json().catch(() => ({}));
       esiti.push({
         id: c.id,
-        esito: r.ok ? (corpo.duplicato ? 'gia_presente' : 'creato') : 'errore',
+        // `scartato` e' un 200 che non ha creato niente (indirizzo interno):
+      // contarlo fra i creati gonfierebbe il conteggio e farebbe scrivere
+      // "1 lead nuovo" quando non ne e' nato nessuno.
+      esito: r.ok
+        ? (corpo.scartato ? 'scartato' : corpo.duplicato ? 'gia_presente' : 'creato')
+        : 'errore',
         sale_id: corpo.sale_id || null,
         assegnato_a: corpo.assegnato_a || null,
         errore: r.ok ? undefined : (corpo.error || r.status)

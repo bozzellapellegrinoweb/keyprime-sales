@@ -104,6 +104,28 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Serve almeno email, telefono o contact id' });
   }
 
+  // Un indirizzo dell'agenzia non e' mai un lead.
+  //
+  // Il 3 dicembre e' nato il lead 78 con nome ed email `info@keyprimere.com`:
+  // in GHL risultava creato da `ai-employees`, e per 22 giorni e' rimasto
+  // nella coda di un agente vero, contato negli SLA e nei promemoria. Con le
+  // campagne attive una prova interna che finisce in coda e' rumore su cui
+  // qualcuno perde una telefonata.
+  //
+  // Si scarta qui e non nel giro, perche' questo e' l'unico posto dove un
+  // lead nasce: vale per il pull, per un eventuale webhook GHL e per
+  // qualunque altra strada si aggiunga. La sentinella del giro avanza lo
+  // stesso (il webhook risponde 200), quindi il contatto non si ripresenta
+  // a ogni passata.
+  const DOMINIO_AGENZIA = 'keyprimere.com';
+  if (lead.email && lead.email.toLowerCase().trim().endsWith('@' + DOMINIO_AGENZIA)) {
+    await logSync(supabase, {
+      direzione: 'in', evento: 'lead', entita: 'contact', esito: 'scartato',
+      errore: `Indirizzo interno (@${DOMINIO_AGENZIA}): non e' un lead`, payload
+    });
+    return res.status(200).json({ ok: true, scartato: 'indirizzo interno', email: lead.email });
+  }
+
   try {
     // 1. Cliente: prima per id GHL, poi per email, poi per telefono.
     let cliente = await trovaCliente(supabase, lead);
