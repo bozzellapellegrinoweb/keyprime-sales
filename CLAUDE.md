@@ -216,7 +216,8 @@ al terzo agente.
 - **nessun agente AI**: `list-managed-agents` risponde zero.
 - **i moduli si leggono ma non si creano**: l'API offre `get-forms` e
   `get-forms-submissions`, nessuna scrittura. Ne esiste uno solo, "Form 1
-  landing keyprime" (`AiobyCSmW3Wb3FNWQIQ2`), quello dei lead Meta di giugno.
+  landing keyprime" (`AiobyCSmW3Wb3FNWQIQ2`) — nato per i lead Meta di giugno,
+  ma **non e' piu' quello di giugno**: vedi sotto.
 - le landing delle campagne (`uae.keyprimere.com`) sono **funnel GHL**, non il
   Next.js di `keyprime-lead`: confermato dagli header `x-ghl-serve-region`.
 
@@ -232,6 +233,59 @@ chiamata subito dopo una creazione.
 Trappola gia' incontrata: `openHours` vuole **una voce per giorno**
 (`daysOfTheWeek: [1]`, poi `[2]`...). Passare `[1,2,3,4,5]` in una sola voce
 da' `must be a valid day of week`.
+
+## Il modulo lead e' gia' fatto, e i campi utm non servono
+
+Verificato il 26/12 leggendo il widget pubblico del modulo
+(`https://api.leadconnectorhq.com/widget/form/AiobyCSmW3Wb3FNWQIQ2`), che si
+scarica senza passare dall'API e quindi **anche con il connettore ripuntato
+altrove**. Utile sapere che si puo' fare: e' l'unica finestra su GHL che resta
+aperta quando il connettore non autorizza la location.
+
+Il modulo non e' piu' quello di giugno. Nella notte fra il 3 e il 4 dicembre
+(01:38 → 02:46 UTC) ci sono state aggiunte le domande di qualificazione, e
+oggi raccoglie:
+
+| Campo | Chiave GHL | Opzioni |
+|---|---|---|
+| `full_name`, `phone`, `email` | standard | obbligatori |
+| Scopo | `contact.scopo` | Acquisto, Affitto |
+| Tipologia immobile | `contact.tipologia_immobile` | Appartamento, Commerciale, Terra edificabile, Villa |
+| Budget | `contact.budget` | Fino a 500K AED, 500K-1M, 1M-2M, 2M-5M, Oltre 5M AED |
+| Tempistica | `contact.tempistica` | Subito 1-3 mesi, 3-6 mesi, 6-12 mesi, Oltre 1 anno |
+| Hai gia' investito negli UAE? | `contact.hai_gi_investito_negli_uae` | Si, No, Vorrei farlo (**obbligatorio**) |
+| `terms_and_conditions` | — | checkbox, non obbligatorio |
+
+**I campi nascosti utm e id annuncio non servono, e aggiungerli sarebbe lavoro
+sprecato.** Con questa architettura l'attribuzione non passa dal modulo: il
+webhook decide `referente = 'Lead Ads'` da `lead.canale`, che `webhook.mjs`
+ricava da `utm_source` del payload; e il payload lo costruisce `aPayload()` in
+`pull-lead.mjs` da `attributionSource` / `lastAttributionSource` **della scheda
+contatto**, che GHL compila da solo sulla visita al funnel. E' esattamente il
+motivo per cui il giro preferisce andarseli a prendere invece di aspettare un
+webhook. I campi nascosti servirebbero solo se un giorno i lead arrivassero da
+un workflow GHL che mappa campo per campo — cioe' la strada che qui non si usa.
+
+Quello che invece resta da sistemare: le risposte di qualificazione arrivano
+nel portale come **nota in testo libero senza etichette**. `aPayload()` prende
+i `customFields` e li incolla con ` · ` (e scarta i valori di 2 caratteri o
+meno, quindi un "Si" sparisce). L'agente legge "Acquisto · Villa · Oltre 5M
+AED · Subito 1-3 mesi" senza sapere quale risposta e' quale, e il budget —
+che e' il campo piu' utile per decidere chi chiamare prima — non finisce in
+nessun campo strutturato. Gli id dei campi sono ora noti (tabella sopra):
+mapparli a etichette e portare il budget su `sales.valore` e' un lavoro
+contenuto, ma va provato su una scheda vera, quindi aspetta che il connettore
+torni su KeyPrime.
+
+## La landing delle campagne e' viva: il 403 era lo User-Agent
+
+Il 26/12 `uae.keyprimere.com/imtiaz-raw-district` risultava 403 e sembrava
+caduta. Non lo era: Cloudflare blocca lo User-Agent di curl. Con uno User-Agent
+da browser risponde **200**, e le intestazioni confermano il funnel GHL
+(`x-ghl-serve-region: us`, `server: cloudflare`). Il modulo
+`AiobyCSmW3Wb3FNWQIQ2` e' incorporato nella pagina. Non serve un browser vero
+per controllarla: serve `curl -A "Mozilla/5.0 ..."`. Prima di dare per morta
+una pagina dietro Cloudflare, riprovare con uno User-Agent.
 
 ## Il giro dei lead si chiama in processo, non via HTTP
 
