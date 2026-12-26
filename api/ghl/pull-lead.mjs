@@ -123,23 +123,29 @@ export async function segnaGiro(supabase, conf, ultimoContattoIso) {
     .eq('key', 'ghl_pull');
 }
 
-export default async function handler(req, res) {
-  if (req.method === 'OPTIONS') return res.status(200).end();
-
-  let supabase;
-  try { supabase = serviceClient(); }
-  catch (err) { return res.status(500).json({ error: err.message }); }
-
-  // Due porte: il cron col suo segreto, oppure una sessione del portale.
-  // Il giro e' idempotente (la sentinella avanza solo su cio' che e' stato
-  // elaborato), quindi chiunque sia dentro puo' farlo scattare senza danni.
-  if (!checkCron(req).ok) {
-    const utente = await requireSession(req, res, supabase);
-    if (!utente) return;
-  }
-
+// Il giro vero e proprio, senza req ne' res.
+//
+// Sta separato dall'handler perche' il cron notturno lo chiama direttamente,
+// in processo, invece di ripassare per HTTP. Prima /api/followup-reminders
+// si rigirava il giro con un fetch su questo stesso endpoint, e quel fetch
+// doveva portarsi dietro a mano l'autenticazione: inoltrava `authorization`
+// e `x-kp-secret`, ma l'intestazione con cui Vercel firma il cron quando non
+// c'e' CRON_SECRET e' `x-vercel-cron`, che non veniva inoltrata (e che
+// inoltrata non varrebbe comunque, visto che e' falsificabile). Senza
+// KP_JOB_SECRET configurata, quel fetch rispondeva 401 tutte le notti e
+// nessuno se ne accorgeva: un 401 con corpo JSON si legge senza sollevare
+// eccezioni, quindi il catch non scattava e `esito.creati` era solo
+// undefined. Dal 3 dicembre al 26 non e' entrato un lead.
+//
+// Chiamandolo in processo il giro non dipende piu' da quale segreto e'
+// configurato: l'autenticazione resta all'handler, che e' l'unico a stare
+// su una porta pubblica.
+//
+// Ritorna { stato, corpo }: lo stato HTTP lo applica l'handler, chi chiama
+// da dentro guarda solo il corpo.
+export async function eseguiGiro(supabase) {
   if (!ghlConfigured()) {
-    return res.status(200).json({ ok: false, motivo: 'GHL non configurato' });
+    return { stato: 200, corpo: { ok: false, motivo: 'GHL non configurato' } };
   }
 
   const { data: riga } = await supabase
@@ -147,17 +153,17 @@ export default async function handler(req, res) {
   const conf = riga?.value || {};
 
   if (conf.attivo === false) {
-    return res.status(200).json({ ok: true, sospeso: true, importati: 0 });
+    return { stato: 200, corpo: { ok: true, sospeso: true, importati: 0 } };
   }
 
   // Senza sentinella non si parte: importare "tutto" significherebbe aprire
   // un lead e mandare una mail di conferma a ogni contatto storico.
   const sentinella = conf.ultimo_contatto_iso;
   if (!sentinella) {
-    return res.status(200).json({
+    return { stato: 200, corpo: {
       ok: false,
       motivo: 'Manca app_settings.ghl_pull.ultimo_contatto_iso: senza sentinella non si importa nulla'
-    });
+    } };
   }
 
   let contatti;
@@ -168,17 +174,17 @@ export default async function handler(req, res) {
       direzione: 'in', evento: 'pull_lead', entita: 'contact',
       esito: 'errore', errore: err.message.slice(0, 500)
     });
-    return res.status(502).json({ error: 'GHL non raggiungibile', dettaglio: err.message.slice(0, 200) });
+    return { stato: 502, corpo: { error: 'GHL non raggiungibile', dettaglio: err.message.slice(0, 200) } };
   }
 
   if (!contatti.length) {
     await segnaGiro(supabase, conf, sentinella);
-    return res.status(200).json({ ok: true, importati: 0, da: sentinella });
+    return { stato: 200, corpo: { ok: true, importati: 0, da: sentinella } };
   }
 
   const segreto = process.env.GHL_WEBHOOK_SECRET;
   if (!segreto) {
-    return res.status(500).json({ error: "GHL_WEBHOOK_SECRET non configurata: il giro non puo' chiamare il webhook" });
+    return { stato: 500, corpo: { error: "GHL_WEBHOOK_SECRET non configurata: il giro non puo' chiamare il webhook" } };
   }
 
   const base = process.env.APP_URL || APP_URL;
@@ -227,12 +233,34 @@ export default async function handler(req, res) {
     });
   }
 
-  return res.status(200).json({
+  return { stato: 200, corpo: {
     ok: true,
     trovati: contatti.length,
     creati,
     da: sentinella,
     a: avanzamento,
     esiti
-  });
+  } };
+}
+
+export default async function handler(req, res) {
+  if (req.method === 'OPTIONS') return res.status(200).end();
+
+  let supabase;
+  try { supabase = serviceClient(); }
+  catch (err) { return res.status(500).json({ error: err.message }); }
+
+  // Due porte: il cron col suo segreto, oppure una sessione del portale.
+  // Il giro e' idempotente (la sentinella avanza solo su cio' che e' stato
+  // elaborato), quindi chiunque sia dentro puo' farlo scattare senza danni.
+  // Due porte: il cron col suo segreto, oppure una sessione del portale.
+  // Il giro e' idempotente (la sentinella avanza solo su cio' che e' stato
+  // elaborato), quindi chiunque sia dentro puo' farlo scattare senza danni.
+  if (!checkCron(req).ok) {
+    const utente = await requireSession(req, res, supabase);
+    if (!utente) return;
+  }
+
+  const { stato, corpo } = await eseguiGiro(supabase);
+  return res.status(stato).json(corpo);
 }

@@ -79,5 +79,25 @@ export function checkCron(req) {
   if (!cronSecret && !process.env.KP_JOB_SECRET && req.headers['x-vercel-cron']) {
     return { ok: true, senzaSegreto: true };
   }
+
+  // La trappola: configurare KP_JOB_SECRET *da sola* spegne il cron.
+  //
+  // Vercel firma la chiamata con `Authorization: Bearer <CRON_SECRET>` solo
+  // se CRON_SECRET esiste; altrimenti manda la sola `x-vercel-cron`. Ma il
+  // ripiego qui sopra vale solo quando non c'e' nessun segreto configurato,
+  // quindi appena si aggiunge KP_JOB_SECRET per lanciare il job a mano, il
+  // cron vero smette di passare e il job muore in silenzio.
+  //
+  // Non si allarga il ripiego (x-vercel-cron e' falsificabile: accettarla
+  // accanto a un segreto configurato vorrebbe dire aggirarlo). Si rende pero'
+  // la diagnosi immediata invece di lasciare un 401 muto nei log.
+  if (!cronSecret && process.env.KP_JOB_SECRET && req.headers['x-vercel-cron']) {
+    console.error(
+      'Cron Vercel rifiutato: KP_JOB_SECRET e\' configurata ma CRON_SECRET no, ' +
+      'quindi Vercel non firma la chiamata e il ripiego su x-vercel-cron e\' disattivo. ' +
+      'Configurare CRON_SECRET su Vercel.'
+    );
+  }
+
   return conSegreto;
 }

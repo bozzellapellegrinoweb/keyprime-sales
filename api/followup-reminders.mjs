@@ -13,6 +13,8 @@
 import { serviceClient } from './_lib/supabase.mjs';
 import { checkCron } from './_lib/auth.mjs';
 import { push, email, template, riga, APP_URL } from './_lib/notify.mjs';
+import { logSync } from './_lib/ghl.mjs';
+import { eseguiGiro } from './ghl/pull-lead.mjs';
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'bozzellapellegrino@gmail.com';
 
@@ -33,22 +35,38 @@ export default async function handler(req, res) {
   // schermo. Appeso qui perche' questo cron gira comunque, e aggiungerne un
   // altro in vercel.json puo' sbattere contro il limite del piano.
   //
+  // Si chiama la funzione, non l'endpoint. Prima era un fetch su
+  // /api/ghl/pull-lead, e quel fetch doveva rimettere in piedi a mano
+  // l'autenticazione del cron: inoltrava `authorization` e `x-kp-secret`,
+  // che pero' esistono solo se e' configurata CRON_SECRET o KP_JOB_SECRET.
+  // Senza nessuna delle due il cron si autentica qui con `x-vercel-cron`,
+  // che non veniva inoltrata, e il giro rispondeva 401 ogni notte senza che
+  // niente lo dicesse: un 401 con corpo JSON si legge senza eccezioni, il
+  // catch non scattava e `esito.creati` restava undefined. In processo non
+  // c'e' nessuna autenticazione da rifare.
+  //
   // Non blocca il resto: se GHL non risponde, i promemoria partono lo stesso.
   try {
-    const base = process.env.APP_URL || 'https://portal.keyprimere.com';
-    const r = await fetch(`${base}/api/ghl/pull-lead`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
-        ...(req.headers['x-kp-secret'] ? { 'x-kp-secret': req.headers['x-kp-secret'] } : {})
-      },
-      body: '{}'
-    });
-    const esito = await r.json().catch(() => null);
-    if (esito?.creati) console.log(`pull-lead dal cron: ${esito.creati} lead nuovi`);
+    const { stato, corpo } = await eseguiGiro(supabase);
+    if (stato >= 400 || corpo?.ok === false) {
+      // Un giro fallito va scritto. Senza, "non ha trovato lead" e "non e'
+      // partito" restano indistinguibili, ed e' precisamente l'equivoco che
+      // e' costato tre settimane di lead fra il 3 e il 26 dicembre.
+      const perche = String(corpo?.error || corpo?.motivo || `stato ${stato}`).slice(0, 500);
+      console.error('pull-lead dal cron non e\' andato:', stato, perche);
+      await logSync(supabase, {
+        direzione: 'in', evento: 'pull_lead_cron', entita: 'contact',
+        esito: 'errore', errore: perche
+      });
+    } else {
+      console.log(`pull-lead dal cron: ${corpo?.creati || 0} lead nuovi su ${corpo?.trovati || 0} trovati`);
+    }
   } catch (err) {
     console.error('pull-lead dal cron fallito:', err.message);
+    await logSync(supabase, {
+      direzione: 'in', evento: 'pull_lead_cron', entita: 'contact',
+      esito: 'errore', errore: err.message.slice(0, 500)
+    });
   }
 
   try {

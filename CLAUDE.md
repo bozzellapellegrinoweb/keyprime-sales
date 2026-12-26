@@ -233,6 +233,41 @@ Trappola gia' incontrata: `openHours` vuole **una voce per giorno**
 (`daysOfTheWeek: [1]`, poi `[2]`...). Passare `[1,2,3,4,5]` in una sola voce
 da' `must be a valid day of week`.
 
+## Il giro dei lead si chiama in processo, non via HTTP
+
+Il cron notturno (`/api/followup-reminders`, `37 6 * * *`) fa partire il giro
+verso GHL prima dei promemoria. Fino al 26/12 lo faceva con un `fetch` su
+`/api/ghl/pull-lead`, e quel fetch doveva rimettere in piedi a mano
+l'autenticazione del cron: inoltrava `authorization` e `x-kp-secret`, che pero'
+esistono solo se e' configurata CRON_SECRET o KP_JOB_SECRET. Non essendolo
+nessuna delle due, il cron si autenticava su `followup-reminders` con
+`x-vercel-cron` — che non veniva inoltrata, e che inoltrata non varrebbe
+comunque perche' `checkCron` la accetta solo in assenza di segreti.
+
+Quindi ogni notte la chiamata interna rispondeva **401**, e nessuno lo sapeva:
+un 401 con corpo JSON si legge senza sollevare eccezioni, il `catch` non
+scattava, e il codice guardava solo `esito?.creati`, che restava `undefined`.
+Dal 3 al 26 dicembre non e' entrato un lead, e il sintomo visibile era solo
+`app_settings.ghl_pull.ultimo_giro_iso` fermo al 21/12 **alle 13:30 UTC** —
+un orario da portale aperto, mai le 06:37 del cron.
+
+Rimedio: `pull-lead.mjs` esporta `eseguiGiro(supabase)`, che ritorna
+`{ stato, corpo }` e non tocca `req`/`res`; l'handler HTTP fa solo
+autenticazione e `res.status(stato).json(corpo)`. Il cron importa e chiama
+quella funzione. Non c'e' piu' nessuna autenticazione da rifare fra due
+funzioni dello stesso progetto.
+
+La lezione generale: **un hop HTTP fra due funzioni serverless dello stesso
+progetto e' un punto di rottura silenzioso**, perche' l'autenticazione va
+ricostruita a mano e il fallimento torna come corpo JSON invece che come
+eccezione. Il salto verso `/api/ghl/webhook`, dentro `pull-lead`, resta via
+HTTP ed e' giusto cosi': ha un segreto suo (`GHL_WEBHOOK_SECRET`, configurata
+e funzionante), e il webhook deve restare l'unico posto dove un lead nasce.
+
+Un giro fallito adesso lascia una riga in `ghl_sync_log` con evento
+`pull_lead_cron` ed esito `errore`. Senza, "non ha trovato lead" e "non e'
+partito" restano indistinguibili — l'equivoco che e' costato tre settimane.
+
 ## Cosa resta aperto
 
 1. **Notifiche che leggono i recapiti dal browser** (sopra): finche' ci sono,
@@ -249,11 +284,26 @@ da' `must be a valid day of week`.
    `lead_registrations`: se il rientro da GHL non e' attivo, nell'Inbox del
    portale non compare.
 6. **Token GHL** passato in chat: da rigenerare.
-6-bis. **Il workflow di ingresso in GHL non esiste ancora.** Finche' non c'e',
-   nessun lead di campagna arriva nel portale: il resto della catena
-   (dedupe, rotazione, SLA, mail di conferma) e' pronto e provato, ma non
-   viene mai chiamato. Trigger sul contatto creato, azione Webhook POST a
-   `https://portal.keyprimere.com/api/ghl/webhook`, header `x-kp-secret`.
+6-bis. **Variabili d'ambiente mancanti su Vercel** (verificato il 26/12
+   interrogando la produzione, non dedotto):
+   - **`KP_JOB_SECRET` non c'e'**: `/api/followup-reminders` risponde
+     `{"error":"KP_JOB_SECRET non configurata"}`. Il cron notturno passa
+     quindi solo dal ripiego su `x-vercel-cron` in `checkCron`.
+   - **`PF_API_KEY` non c'e'**: `/api/sync-projects` risponde 500
+     `PF_API_KEY non configurata` e muore prima di scrivere qualsiasi cosa.
+     `pf_projects` ha 3170 righe tutte ferme al **20 ottobre 03:00 UTC** —
+     cioe' lo slot del cron `0 3 * * *`, l'ultima volta che il job ha
+     funzionato. L'archivio PropertyFinder e' vecchio di due mesi.
+   - **Quale variabile aggiungere: `CRON_SECRET`, non `KP_JOB_SECRET`.**
+     Vercel firma la chiamata del cron con `Authorization: Bearer
+     <CRON_SECRET>` solo se CRON_SECRET esiste; senza, manda la sola
+     `x-vercel-cron`. E il ripiego su quell'intestazione in `checkCron` vale
+     *solo quando non c'e' nessun segreto configurato*. Aggiungere
+     KP_JOB_SECRET da sola (come suggerisce il commento in cima a
+     `followup-reminders.mjs` per il lancio a mano) spegnerebbe il cron:
+     Vercel non firma, il ripiego si disattiva, 401 e silenzio. `checkCron`
+     ora scrive un `console.error` esplicito in quel caso preciso.
+     Configurare **entrambe** va bene; KP_JOB_SECRET **da sola** no.
 6-ter. **Fuso della location** da correggere a mano (sopra).
 7. **Dati sporchi** segnalati e mai corretti: un lead a valore `-2`, una zona
    senza nome da 7M, nessun telefono in anagrafica Team (0 su 12), email solo
