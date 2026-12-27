@@ -1,0 +1,79 @@
+# I promemoria giornalieri agli agenti.
+#
+# Stessa ragione di `giro-lead.yml`: il cron di Vercel non scatta (vedi i
+# commenti li', piu' dettagliati). Questo rifa' quello che faceva
+# `/api/followup-reminders` con `37 6 * * *` in `vercel.json`.
+#
+# 06:37 UTC sono le 10:37 di Dubai e le 07:37 in Italia: l'avviso arriva a
+# inizio giornata lavorativa a Dubai. I cron di GitHub partono spesso con
+# qualche minuto di ritardo quando i runner sono carichi — per un promemoria
+# giornaliero non cambia niente.
+#
+# Il job manda UN messaggio per persona (push + email) con i follow-up
+# scaduti, i lead mai contattati oltre lo SLA e quelli fermi da troppo. Fa
+# partire anche il giro verso GHL, in processo, quindi la posta e' coperta
+# due volte: non e' un problema, il giro e' idempotente.
+#
+# Ripetizione: i follow-up gia' segnalati nelle ultime 12 ore non vengono
+# ripetuti. Le sezioni "mai contattati" e "fermi" invece si ricalcolano a ogni
+# chiamata, quindi NON lanciare questo workflow a mano piu' volte di seguito:
+# gli agenti ricevono una mail per ogni lancio.
+
+name: Promemoria follow-up
+
+on:
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: promemoria
+  cancel-in-progress: false
+
+jobs:
+  promemoria:
+    name: Chiama followup-reminders
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Manda i promemoria del giorno
+        env:
+          KP_JOB_SECRET: ${{ secrets.KP_JOB_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${KP_JOB_SECRET:-}" ]; then
+            echo "::error::Manca il segreto KP_JOB_SECRET nel repository (Settings -> Secrets and variables -> Actions). Senza, l'endpoint risponde 401."
+            exit 1
+          fi
+
+          risposta="$(mktemp)"
+
+          # Niente --retry qui: questo job manda email agli agenti, e un
+          # ritentativo su una risposta persa a meta' le manderebbe due volte.
+          codice="$(curl -sS -o "$risposta" -w '%{http_code}' \
+            -X POST 'https://portal.keyprimere.com/api/followup-reminders' \
+            -H 'Content-Type: application/json' \
+            -H "x-kp-secret: ${KP_JOB_SECRET}" \
+            --max-time 240 \
+            -d '{}')"
+
+          echo "HTTP ${codice}"
+          cat "$risposta"
+          echo
+
+          if [ "${codice}" -lt 200 ] || [ "${codice}" -ge 300 ]; then
+            if [ "${codice}" = "401" ]; then
+              echo "::error::401: il segreto non combacia. KP_JOB_SECRET deve avere lo stesso valore qui e fra le variabili d'ambiente del progetto su Vercel."
+            else
+              echo "::error::L'endpoint ha risposto ${codice}."
+            fi
+            exit 1
+          fi
+
+          messaggio="$(jq -r '.messaggio // empty' "$risposta")"
+          if [ -n "${messaggio}" ]; then
+            echo "${messaggio}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Avvisati $(jq -r '.agenti_avvisati // 0' "$risposta") agenti — $(jq -r '.mai_contattati // 0' "$risposta") mai contattati, $(jq -r '.fermi // 0' "$risposta") fermi, $(jq -r '.senza_agente // 0' "$risposta") senza agente." >> "$GITHUB_STEP_SUMMARY"
+          fi

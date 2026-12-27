@@ -1,0 +1,95 @@
+# Il giro che va a prendersi i lead nuovi da GoHighLevel.
+#
+# Perche' esiste qui e non su Vercel: i cron di Vercel su questo progetto non
+# scattano. Verificato il 27/12/2026 — `/api/sync-projects` (`0 3 * * *`) non
+# gira dal 20 ottobre, e `/api/followup-reminders` (`37 6 * * *`) non e'
+# partito nemmeno il giorno dopo un deploy fresco. Il codice sta in piedi: la
+# stessa chiamata fatta a mano risponde 200. Non e' il repo, e' il progetto
+# Vercel — il piano Hobby concede un solo cron giornaliero per giro e li
+# disattiva con facilita'.
+#
+# I cron restano comunque in `vercel.json`: se un giorno tornano a scattare,
+# il giro e' idempotente e farlo due volte non fa danni.
+#
+# Il vantaggio non e' solo rimediare: Vercel Hobby dava **una passata al
+# giorno**, cioe' fino a 24 ore di ritardo su un lead, con uno SLA di primo
+# contatto di 24 ore — il ritardo si mangiava l'intero SLA. Qui si passa a
+# ogni 10 minuti. Il repo e' pubblico, quindi i minuti di Actions non si
+# pagano.
+#
+# ATTENZIONE, la trappola di GitHub: **i workflow schedulati vengono
+# disattivati dopo 60 giorni senza commit nel repository.** E' lo stesso modo
+# di morire in silenzio che e' costato tre settimane con Vercel. Se il giro si
+# ferma, guardare prima qui: Actions -> questo workflow -> se c'e' l'avviso
+# di disattivazione, basta il pulsante per riattivarlo.
+#
+# Come si vede se e' vivo, senza aprire GitHub:
+# `app_settings.ghl_pull.ultimo_giro_iso` nel database si riscrive a ogni
+# passata andata a buon fine, anche quando non trova nessun contatto.
+
+name: Giro dei lead da GHL
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+# Una passata alla volta: se una resta appesa, la successiva aspetta invece di
+# sovrapporsi.
+concurrency:
+  group: giro-lead
+  cancel-in-progress: false
+
+jobs:
+  giro:
+    name: Chiama pull-lead
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Interroga GHL e importa i lead nuovi
+        env:
+          KP_JOB_SECRET: ${{ secrets.KP_JOB_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${KP_JOB_SECRET:-}" ]; then
+            echo "::error::Manca il segreto KP_JOB_SECRET nel repository (Settings -> Secrets and variables -> Actions). Senza, l'endpoint risponde 401."
+            exit 1
+          fi
+
+          risposta="$(mktemp)"
+
+          # --retry e' sicuro perche' il giro e' idempotente: la sentinella
+          # avanza solo su cio' che e' andato a buon fine, e il webhook scarta
+          # un lead gia' aperto per lo stesso cliente nell'ultima ora.
+          codice="$(curl -sS -o "$risposta" -w '%{http_code}' \
+            -X POST 'https://portal.keyprimere.com/api/ghl/pull-lead' \
+            -H 'Content-Type: application/json' \
+            -H "x-kp-secret: ${KP_JOB_SECRET}" \
+            --max-time 120 --retry 3 --retry-delay 10 --retry-connrefused \
+            -d '{}')"
+
+          echo "HTTP ${codice}"
+          cat "$risposta"
+          echo
+
+          if [ "${codice}" -lt 200 ] || [ "${codice}" -ge 300 ]; then
+            if [ "${codice}" = "401" ]; then
+              echo "::error::401: il segreto non combacia. KP_JOB_SECRET deve avere lo stesso valore qui e fra le variabili d'ambiente del progetto su Vercel."
+            else
+              echo "::error::L'endpoint ha risposto ${codice}."
+            fi
+            exit 1
+          fi
+
+          # `jq '.ok // "x"'` NON va: l'operatore // in jq considera `false`
+          # alla pari di un valore assente, quindi un `{"ok":false}` passerebbe
+          # il controllo. Si legge il campo cosi' com'e'.
+          if [ "$(jq -r '.ok' "$risposta")" = "false" ]; then
+            echo "::error::Il giro non e' andato: $(jq -r '.motivo // .error // "senza motivo"' "$risposta")"
+            exit 1
+          fi
+
+          creati="$(jq -r '.creati // 0' "$risposta")"
+          trovati="$(jq -r '.trovati // .importati // 0' "$risposta")"
+          echo "Giro completato: ${creati} lead nuovi su ${trovati} contatti trovati." >> "$GITHUB_STEP_SUMMARY"
