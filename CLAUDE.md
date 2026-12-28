@@ -272,10 +272,24 @@ i `customFields` e li incolla con ` · ` (e scarta i valori di 2 caratteri o
 meno, quindi un "Si" sparisce). L'agente legge "Acquisto · Villa · Oltre 5M
 AED · Subito 1-3 mesi" senza sapere quale risposta e' quale, e il budget —
 che e' il campo piu' utile per decidere chi chiamare prima — non finisce in
-nessun campo strutturato. Gli id dei campi sono ora noti (tabella sopra):
-mapparli a etichette e portare il budget su `sales.valore` e' un lavoro
-contenuto, ma va provato su una scheda vera, quindi aspetta che il connettore
-torni su KeyPrime.
+nessun campo strutturato. Gli id dei campi sono ora noti, e si ricavano dal widget pubblico senza
+l'API (verificato il 28/12, col connettore ripuntato altrove):
+
+| Chiave | Id del campo |
+|---|---|
+| `scopo` | `1SPVXxnUSNftnPIw569e` |
+| `tipologia_immobile` | `5uLV03j5oeargH64XdEz` |
+| `budget` | `Twur6mJcJhCDdEz5AQSB` |
+| `tempistica` | `HtC3w50cGMIlb4p9i98W` |
+| `hai_gi_investito_negli_uae` | `mYKJ5NqenpSmemIs91sn` |
+
+Mapparli a etichette e' un lavoro contenuto. **Il budget pero' non va su
+`sales.valore`**: qui c'era scritto il contrario, ed era sbagliato. Quella
+colonna alimenta le commissioni (`src/lib/commissioni.js:75` e
+`src/lib/leads.js:268`: `Number(lead.valore || 0) * (lead.commission_pct || 5)
+/ 100`), quindi una fascia dichiarata diventerebbe una commissione inventata su
+un lead che non ha venduto niente -- "niente numeri finti" presa nel punto
+peggiore. Serve una colonna dedicata, che non c'e' ancora.
 
 ## La landing delle campagne e' viva: il 403 era lo User-Agent
 
