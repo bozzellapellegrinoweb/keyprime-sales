@@ -7,6 +7,9 @@ tutto quello che sta sotto la riga.
 
 Sei su KeyPrime (agenzia immobiliare Dubai, titolare Pellegrino Bozzella).
 Leggi `CLAUDE.md`: e' la memoria di lavoro e vale piu' di questo prompt.
+Tutto il lavoro del 27-28 dicembre e' gia' su `main`, quindi non serve
+cambiare ramo: basta `git pull`. Questo stesso file sta nel repository, come
+`PASSAGGIO-SESSIONE-BROWSER.md`.
 Rami: sviluppa su `claude/<argomento>`, la produzione e' `main`.
 **Le campagne partono fra pochi giorni**: la priorita' e' che un lead entri,
 venga assegnato in rotazione e riceva la conferma senza interventi manuali.
@@ -26,9 +29,10 @@ perche' non c'era niente da tracciare.
 Interventi gia' fatti, tutti verificati con prove:
 - `ssoProtection` portato da `all_except_custom_domains` a `preview`.
 - `CRON_SECRET` generata e scritta nelle env di produzione (valore mai mostrato).
-- Produzione ridistribuita a parita' di codice per far entrare la variabile
-  (`dpl_AkE8RSTaRncq4yLHNG7q5Kg85vhN`). Dopo: l'intestazione falsificata
-  `x-vercel-cron` prende 401, quindi la falla del relay aperto e' chiusa.
+- Produzione ridistribuita a parita' di codice per far entrare la variabile.
+  Dopo: l'intestazione falsificata `x-vercel-cron` prende 401, quindi la falla
+  del relay aperto e' chiusa. (Non cercare un id di deployment preciso: ogni
+  push su `main` ne crea uno nuovo e ri-registra i cron da solo.)
 - Prima: commit `d8895928` (il giro dei lead non muore piu' in un 401 muto),
   `c5aa70d6`, `69c346fd` (un indirizzo `@keyprimere.com` non e' mai un lead),
   `b44aabf2` (due workflow GitHub come rete di sicurezza, fermi al 401 finche'
