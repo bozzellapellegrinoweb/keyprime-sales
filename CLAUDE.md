@@ -124,6 +124,15 @@ Visto, non dedotto. Dove contraddice quanto scritto sotto, vale questo.
 - Sul Mac di Pellegrino `main` ha 4 commit del 04/12 (obiettivo d'investimento,
   riquadri home) che non stanno su nessun ramo di GitHub.
 
+Aggiornamento serale del 29/12:
+
+- Il ramo del budget e' unito a `main` e in produzione (commit 9ef44375).
+- "60-40" e' il piano di pagamento di Raw District. Sulle landing i piani di
+  pagamento NON si nominano. La pagina di Raw District non e' stata toccata.
+- Nuova landing generica in `keyprime-lead`, ramo `claude/landing-dubai`,
+  rotta `/dubai`: in anteprima, non ancora online, in attesa del si' di
+  Pellegrino. Invio del modulo da quella pagina ancora da provare.
+
 ## Come si verifica il lavoro
 
 Non si dichiara fatto quello che non si e' visto. Il giro e':
