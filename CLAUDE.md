@@ -135,6 +135,10 @@ aperto su un indirizzo pubblico.
   problema di permessi e non lo e'. La catena vera regge perche'
   `app_assign_round_robin` scrive tutti e due (`agente = coalesce(nullif(agente,
   ''), v_scelto)`), ma chi inserisce un lead a mano in SQL deve ricordarsene.
+- **L'API di Vercel sbatte fuori chi la chiama in raffica**: dopo una
+  sequenza rapida risponde 403 con la pagina "Vercel Security Checkpoint" al
+  posto del JSON. Non e' il token: passa da sola dopo un paio di minuti.
+  Falsificare lo User-Agent non e' la risposta — basta rallentare.
 - **Lo strumento `execute_sql` di Supabase va in timeout** sui blocchi lunghi
   (`do $$ ... $$`, tabelle temporanee). Le istruzioni brevi passano. Conviene
   spezzare.
@@ -417,7 +421,15 @@ cancella `CRON_SECRET` e si ridistribuisce, che riaccende il ripiego.
      li da' `failure` uno dopo l'altro. Per accenderli va messa **con lo stesso
      valore** in due posti, nelle env di produzione su Vercel e nei secret del
      repository, e la produzione va ridistribuita (una variabile nuova entra
-     solo nei deployment successivi). Ora e' **sicuro** aggiungerla: con
+     solo nei deployment successivi). **Il secret del repository lo deve
+     mettere una persona**: provato il 28/12, l'API dei secret di GitHub
+     Actions e' chiusa a queste sessioni (`gh api
+     repos/.../actions/secrets/public-key` -> 403 "Access to this GitHub
+     Actions path is not permitted through this proxy"). Quindi non ha senso
+     scrivere prima il valore su Vercel: senza il gemello su GitHub la
+     variabile resta un segreto che non apre niente, e infatti quel giorno e'
+     stata scritta e poi tolta. Si parte da GitHub, poi Vercel con lo stesso
+     valore, poi redeploy. Ora e' **sicuro** aggiungerla: con
      CRON_SECRET presente, `checkCron` prova prima il bearer, quindi il cron
      di Vercel continua a passare. Era la trappola di prima, quando
      CRON_SECRET non c'era.

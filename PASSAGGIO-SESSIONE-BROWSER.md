@@ -172,7 +172,12 @@ Attenzione: `CI=true npx react-scripts build` fallisce su una macchina nuova con
   scrivere. `pf_projects` ha 3170 righe tutte ferme al 20 ottobre.
 - **`KP_JOB_SECRET`**: serve solo se si vogliono i workflow GitHub come rete di
   sicurezza. Va messa **sia** su Vercel **sia** nei secret del repository, con
-  lo stesso valore, e poi la produzione va ridistribuita. Oggi i due workflow
+  lo stesso valore, e poi la produzione va ridistribuita. **L'ordine conta e il
+  primo passo lo deve fare una persona**: l'API dei secret di GitHub Actions e'
+  chiusa a queste sessioni (403 dal proxy), quindi il valore si genera e si
+  mette prima nei secret del repository, poi nelle env di produzione su Vercel,
+  poi si ridistribuisce. Scriverlo solo su Vercel non serve a niente: il
+  workflow continua a fermarsi sul controllo del segreto mancante. Oggi i due workflow
   falliscono a ogni corsa per questo. Ora e' sicuro aggiungerla: con
   `CRON_SECRET` presente, `checkCron` prova prima il bearer, quindi il cron di
   Vercel non si spegne. Da sapere pero': il `*/10` di GitHub su un repo
