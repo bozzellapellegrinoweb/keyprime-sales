@@ -98,6 +98,32 @@ navy. Per scrivere in oro serve `#836a27`.
 ricompilava a ogni cambio di classe: era meta' del costo di ogni interazione
 (misurato). Non reintrodurlo.
 
+## Verificato nel browser il 29/12 (ora di Dubai)
+
+Visto, non dedotto. Dove contraddice quanto scritto sotto, vale questo.
+
+- Fuso della location: e' gia' `Asia/Dubai`. Sui due widget di prenotazione il
+  primo slot e' alle 9:00 di Dubai. I link in uso finiscono in `-dubai`
+  (`giovanni-aguit-dubai`, `alessandro-banfi-dubai`).
+- `mail.keyprimere.com`: dominio "verificato e pronto per l'invio".
+- "Pipeline Lead KeyPrime": i sei stadi ci sono. Esiste anche una seconda
+  pipeline, "Marketing Pipeline".
+- Giovanni e Alessandro: ruolo Utente con visibilita' limitata ai dati assegnati.
+- Landing: incorpora il modulo `AiobyCSmW3Wb3FNWQIQ2`. Il pie' di pagina porta
+  ancora la vecchia ragione sociale ("KeyPrime For Real Estate").
+- Knowledge base `nPT7tjulrU7cftXU41p0`: gia' piena, 24 pagine, tutte di
+  dubailand.gov.ae (ultimo controllo mostrato 24/11). Il dettaglio degli URL e'
+  nella scheda Web crawler.
+- Email di Alessandro: aggiornata in `user_credentials`. In GHL NO: il
+  salvataggio chiede una verifica via email al titolare.
+- Connettore GHL: vede ancora solo l'altro sotto-account, va ricollegato.
+- Cron: NON ancora verificato. Alle 22:50 UTC del 28/12 `ultimo_giro_iso`
+  segnava 13:28 UTC del 28 (chiamata a mano). `CRON_SECRET` non e' stata toccata.
+- Ramo `claude/charming-galileo-42lprg`: le 10 prove di qualifica passano. Non
+  e' unito a `main`.
+- Sul Mac di Pellegrino `main` ha 4 commit del 04/12 (obiettivo d'investimento,
+  riquadri home) che non stanno su nessun ramo di GitHub.
+
 ## Come si verifica il lavoro
 
 Non si dichiara fatto quello che non si e' visto. Il giro e':
