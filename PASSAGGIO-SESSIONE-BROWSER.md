@@ -18,6 +18,14 @@ Questa sessione gira sul computer, quindi **hai il browser con le sessioni gia'
 aperte**. E' l'unica ragione per cui esisti: tutto il resto e' gia' stato fatto
 da una sessione in cloud, che il browser non ce l'aveva.
 
+> **Nota del 28/12 sera.** Questo prompt e' stato incollato in una sessione che
+> girava **ancora in cloud**, senza browser e senza computer collegato
+> (`list_computer_folders` non elencava nessuna cartella). Quella sessione ha
+> chiuso il lavoro di codice qui sotto e ha riletto lo stato di Vercel dall'API,
+> ma i quattro punti che richiedono il browser **restano tutti da fare**. Per
+> farli serve davvero `claude` lanciato sul computer di Pellegrino, oppure
+> Remote Control attivo su quella macchina.
+
 ## Fatto e verificato il 28/12 (non rifarlo)
 
 La causa per cui dal 3 al 26 dicembre non e' entrato un lead era la
@@ -37,6 +45,16 @@ Interventi gia' fatti, tutti verificati con prove:
   `c5aa70d6`, `69c346fd` (un indirizzo `@keyprimere.com` non e' mai un lead),
   `b44aabf2` (due workflow GitHub come rete di sicurezza, fermi al 401 finche'
   manca `KP_JOB_SECRET`).
+
+Riletto il 28/12 alle 22 UTC, dall'API Vercel e dal database:
+`ssoProtection` e' `{"deploymentType":"preview"}`, `CRON_SECRET` c'e' nelle env
+di produzione, i cron sono registrati (`disabledAt: null`) sull'host dell'ultimo
+deployment, e `x-vercel-cron` falsificata prende 401 dalla funzione (non dal
+bordo) sia sull'URL `.vercel.app` sia su `portal.keyprimere.com`. Il campo
+`ultimo_giro_iso` segnava **13:28 UTC del 28/12**: non e' il cron, e' la
+chiamata a mano della sessione precedente, sette minuti prima del deploy delle
+13:35 — quel giorno l'ultima `app_sessions.last_seen_at` era delle 07:13,
+quindi non era nemmeno un browser aperto.
 
 **L'unica cosa non verificata**: spento il ripiego, il cron funziona solo se
 Vercel firma davvero con `Authorization: Bearer <CRON_SECRET>`. Doveva
@@ -88,10 +106,13 @@ E i campi nascosti utm non servono: l'attribuzione non passa dal modulo.
 `lastAttributionSource` **della scheda contatto**, che GHL compila da solo alla
 visita del funnel.
 
-## Il lavoro di codice che resta, e che NON serve il browser
+## Il lavoro di codice: FATTO il 28/12 sera
 
-Le risposte di qualificazione arrivano all'agente come **nota in testo libero
-senza etichette**. In `aPayload()` dentro `api/ghl/pull-lead.mjs`:
+Le risposte di qualificazione ora arrivano etichettate, e la fascia di budget
+ha la sua colonna. Quello che segue resta come storia di cosa c'era e perche'.
+Dettagli e verifiche in `CLAUDE.md`.
+
+Com'era. In `aPayload()` dentro `api/ghl/pull-lead.mjs`:
 
 ```js
 const testoLibero = (c.customFields || [])
@@ -117,8 +138,9 @@ altrove**. Non serve l'API per riaverli:
 | `tempistica` | `HtC3w50cGMIlb4p9i98W` | Tempistica | Subito 1-3 mesi, 3-6 mesi, 6-12 mesi, Oltre 1 anno |
 | `hai_gi_investito_negli_uae` | `mYKJ5NqenpSmemIs91sn` | Hai gia' investito negli UAE? | Si, No, Vorrei farlo |
 
-Mappa id -> etichetta e scrivi la nota in forma leggibile
-("Budget: Oltre 5M AED").
+Com'e' adesso: `leggiQualifica()` mappa i cinque id a etichette, la nota si
+legge "Scopo: Acquisto · Tipologia: Villa · Budget: Oltre 5M AED · ...", il
+"Si" non sparisce piu', e un id sconosciuto finisce in coda come testo libero.
 
 **Il budget NON va su `sales.valore`.** `CLAUDE.md` diceva di portarlo li':
 e' sbagliato, verificato il 28/12. Quella colonna alimenta il calcolo delle
@@ -127,11 +149,22 @@ commissioni (`src/lib/commissioni.js:75` e `src/lib/leads.js:268`:
 fascia di budget dichiarata diventerebbe una **commissione inventata** su un
 lead che non ha venduto niente: soldi non guadagnati mostrati all'agente e
 conti dell'agenzia falsati. E' la regola "niente numeri finti" presa nel punto
-peggiore. Serve una colonna dedicata (es. `budget_dichiarato`), che oggi non
-c'e' e va creata con una migrazione.
+peggiore. La colonna dedicata ora esiste: **`sales.budget_dichiarato`**, di
+testo, piu' la vista `sales_with_commissions` rifatta per farla arrivare al
+portale (una colonna nuova su `sales` da sola non ci arriva: la vista ha
+l'elenco scritto per esteso). Si vede nella scheda del lead, scheda "Dati" —
+provato nel browser di collaudo con l'utente `__anteprima_tema__`, poi
+rispento.
 
-`aPayload` e' esportata apposta per essere provata senza chiamare GHL.
-Prova: `CI=true npx react-scripts test --watchAll=false` (erano 23/23).
+Prove: `node --test api/ghl/qualifica.test.mjs` (10/10) per la lettura delle
+risposte, `CI=true npx react-scripts test --watchAll=false` (23/23) per le
+commissioni. `aPayload`, `leggiQualifica` e `normalizza` sono esportate apposta
+per essere provate senza chiamare GHL ne' il database.
+
+Attenzione: `CI=true npx react-scripts build` fallisce su una macchina nuova con
+`Can't resolve 'pdf-lib'`. Non e' una regressione: `pdf-lib` e' in
+`package.json` ma non nel `node_modules` tracciato in git. Si rimedia con
+`npm install pdf-lib --no-save` prima di compilare.
 
 ## Variabili d'ambiente ancora mancanti su Vercel
 
@@ -139,7 +172,12 @@ Prova: `CI=true npx react-scripts test --watchAll=false` (erano 23/23).
   scrivere. `pf_projects` ha 3170 righe tutte ferme al 20 ottobre.
 - **`KP_JOB_SECRET`**: serve solo se si vogliono i workflow GitHub come rete di
   sicurezza. Va messa **sia** su Vercel **sia** nei secret del repository, con
-  lo stesso valore.
+  lo stesso valore, e poi la produzione va ridistribuita. Oggi i due workflow
+  falliscono a ogni corsa per questo. Ora e' sicuro aggiungerla: con
+  `CRON_SECRET` presente, `checkCron` prova prima il bearer, quindi il cron di
+  Vercel non si spegne. Da sapere pero': il `*/10` di GitHub su un repo
+  pubblico non e' ogni dieci minuti — le corse vere del 28/12 erano alle 18:36,
+  22:39, 02:24, 10:10, 20:54.
 
 ## Regole che non si negoziano
 

@@ -6943,6 +6943,12 @@ function LeadDetailSheet({
                   <div><p className="text-zinc-500 text-xs">Zona</p><p className="text-ink text-sm">{sale?.zona || 'N/A'}</p></div>
                   <div><p className="text-zinc-500 text-xs">Agente</p><p className="text-ink text-sm">{sale?.assegnato_a || sale?.agente || 'Nessuno'}</p></div>
                   <div><p className="text-zinc-500 text-xs">Fonte</p><p className="text-ink text-sm">{sale?.fonte || 'N/A'}</p></div>
+                  {/* La fascia dichiarata nel modulo. Compare solo se c'e': un
+                      "N/A" accanto al budget farebbe sembrare mancante un dato
+                      che su un lead inserito a mano non esiste proprio. */}
+                  {sale?.budget_dichiarato && (
+                    <div><p className="text-zinc-500 text-xs">Budget dichiarato</p><p className="text-ink text-sm">{sale.budget_dichiarato}</p></div>
+                  )}
                 </div>
                 {sale?.note && (
                   <div className="mt-3 pt-3 border-t border-zinc-800">

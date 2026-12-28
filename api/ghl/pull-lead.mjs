@@ -44,18 +44,86 @@ function unisciAttribuzione(primo, ultimo) {
   return unito;
 }
 
+// I cinque campi di qualificazione del modulo "Form 1 landing keyprime"
+// (`AiobyCSmW3Wb3FNWQIQ2`), quello incorporato nelle landing di campagna.
+//
+// Perche' serve una tabella: GHL manda i campi personalizzati come
+// `[{id, value}]`, senza nome ne' etichetta. Prima qui si incollavano i valori
+// con ` · ` e basta, quindi l'agente leggeva
+// "Acquisto · Villa · Oltre 5M AED · Subito 1-3 mesi" senza sapere quale
+// risposta fosse quale — e un "Si" spariva, perche' il filtro scartava i
+// valori di due caratteri o meno.
+//
+// Gli id si ricavano dal widget pubblico del modulo
+// (`https://api.leadconnectorhq.com/widget/form/AiobyCSmW3Wb3FNWQIQ2`), che si
+// scarica senza passare dall'API: e' l'unica finestra su GHL che resta aperta
+// quando il connettore non autorizza la location. Verificati il 28/12/2026.
+//
+// L'ordine e' quello del modulo, cosi' la nota si rilegge come il lead l'ha
+// compilata. Un id che non e' qui non si perde: finisce in coda come testo
+// libero.
+export const CAMPI_QUALIFICA = [
+  { id: '1SPVXxnUSNftnPIw569e', chiave: 'scopo', etichetta: 'Scopo' },
+  { id: '5uLV03j5oeargH64XdEz', chiave: 'tipologia', etichetta: 'Tipologia' },
+  { id: 'Twur6mJcJhCDdEz5AQSB', chiave: 'budget', etichetta: 'Budget' },
+  { id: 'HtC3w50cGMIlb4p9i98W', chiave: 'tempistica', etichetta: 'Tempistica' },
+  { id: 'mYKJ5NqenpSmemIs91sn', chiave: 'investito_uae', etichetta: 'Gia\' investito negli UAE' }
+];
+
+// Un valore di campo personalizzato puo' arrivare come stringa, come numero o
+// come lista (le domande a scelta multipla). Si normalizza a stringa.
+function valoreCampo(f) {
+  const v = f?.value ?? f?.field_value ?? f?.fieldValue;
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean).join(', ');
+  if (typeof v === 'number') return String(v);
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+// Da `customFields` a { valori, nota }.
+//
+// `nota` resta una riga sola, con le etichette davanti: la mail all'agente la
+// passa a `riga('Richiesta', ...)`, che non manda a capo, e nel portale la
+// nota si legge in un paragrafo che non conserva gli a capo. Una riga sola
+// etichettata risolve il problema vero (quale risposta e' quale) senza
+// toccare come si impagina.
+//
+// Esportata per poterla provare senza chiamare GHL, come `aPayload`.
+export function leggiQualifica(customFields) {
+  const perId = new Map();
+  for (const f of customFields || []) {
+    const id = f?.id ?? f?.customFieldId ?? f?.custom_field_id;
+    const valore = valoreCampo(f);
+    if (id && valore) perId.set(String(id), valore);
+  }
+
+  const valori = {};
+  const pezzi = [];
+  for (const campo of CAMPI_QUALIFICA) {
+    const valore = perId.get(campo.id) || null;
+    valori[campo.chiave] = valore;
+    // Niente filtro sulla lunghezza: qui l'etichetta dice gia' cosa si sta
+    // leggendo, quindi un "Si" di due caratteri e' una risposta buona.
+    if (valore) pezzi.push(`${campo.etichetta}: ${valore}`);
+    perId.delete(campo.id);
+  }
+
+  // Quello che resta e' un campo che non conosciamo: il testo libero e' quasi
+  // sempre la richiesta del lead, meglio portarlo in nota che buttarlo. Qui
+  // il filtro sui valori corti resta, perche' senza etichetta un "Si" da solo
+  // non direbbe niente.
+  for (const valore of perId.values()) {
+    if (valore.length > 2) pezzi.push(valore);
+  }
+
+  return { valori, nota: pezzi.join(' · ') || null };
+}
+
 // Da scheda contatto GHL al corpo che /api/ghl/webhook sa gia' leggere.
 // Esportata per poterla provare su schede vere senza creare lead.
 export function aPayload(c) {
   const a = unisciAttribuzione(c.attributionSource, c.lastAttributionSource);
 
-  // I campi personalizzati arrivano come [{id, value}]: senza le definizioni
-  // non si sa quale sia quale, ma il testo libero e' quasi sempre la
-  // richiesta del lead. Meglio portarlo in nota che buttarlo.
-  const testoLibero = (c.customFields || [])
-    .map((f) => (typeof f?.value === 'string' ? f.value.trim() : ''))
-    .filter((v) => v && v.length > 2)
-    .join(' · ') || null;
+  const q = leggiQualifica(c.customFields);
 
   // La landing dice su cosa ha cliccato: "uae.keyprimere.com/imtiaz-raw-district"
   // vuol dire che il lead arriva dall'annuncio di Imtiaz Raw District. E' la
@@ -80,7 +148,15 @@ export function aPayload(c) {
     phone: c.phone || null,
     source: c.source || a.sessionSource || 'GHL',
     tags: Array.isArray(c.tags) ? c.tags : [],
-    message: testoLibero,
+    message: q.nota,
+    // Le risposte di qualificazione anche una per una, non solo impastate
+    // nella nota: `budget_fascia` e' quella che decide chi chiamare per
+    // primo, e il webhook la porta in una colonna sua.
+    scopo: q.valori.scopo,
+    tipologia_immobile: q.valori.tipologia,
+    budget_fascia: q.valori.budget,
+    tempistica: q.valori.tempistica,
+    investito_uae: q.valori.investito_uae,
     utm_source: a.utmSource || null,
     utm_medium: a.utmMedium || null,
     utm_campaign: a.campaign || null,

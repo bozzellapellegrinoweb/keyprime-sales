@@ -27,7 +27,9 @@ function pesca(payload, ...chiavi) {
   return null;
 }
 
-function normalizza(payload) {
+// Esportata per poterla provare senza creare un lead, come `aPayload` in
+// pull-lead.mjs.
+export function normalizza(payload) {
   const contactId = pesca(payload, 'contact_id', 'contactId', 'id');
   let nome = pesca(payload, 'first_name', 'firstName');
   let cognome = pesca(payload, 'last_name', 'lastName');
@@ -78,6 +80,23 @@ function normalizza(payload) {
     progetto: pesca(payload, 'progetto', 'project', 'property', 'immobile'),
     note: pesca(payload, 'message', 'note', 'notes', 'messaggio', 'richiesta'),
     budgetMax: budget && /^[\d.,\s]+$/.test(budget) ? Number(budget.replace(/[.,\s]/g, '')) : null,
+    // La fascia dichiarata nel modulo ("Fino a 500K AED", "Oltre 5M AED").
+    //
+    // Va in una colonna di testo tutta sua e **non** in `valore`: quella
+    // colonna viene moltiplicata per `commission_pct` (src/lib/commissioni.js,
+    // src/lib/leads.js), quindi una fascia dichiarata da chi non ha ancora
+    // comprato niente diventerebbe una commissione inventata. Non e' nemmeno un
+    // importo: "Oltre 5M AED" non ha un limite superiore, e inventargliene uno
+    // sarebbe un numero finto in un campo che sembra un dato.
+    budgetFascia: pesca(payload, 'budget_fascia', 'budgetFascia', 'fascia_budget'),
+    // Le altre risposte di qualificazione oggi vivono solo nella nota, gia'
+    // etichettata da `leggiQualifica` in pull-lead.mjs. Si leggono qui perche'
+    // il payload le porta: il giorno che servono in una colonna, il dato c'e'
+    // gia' e non si deve ripassare dal modulo.
+    scopo: pesca(payload, 'scopo'),
+    tipologiaImmobile: pesca(payload, 'tipologia_immobile', 'tipologiaImmobile'),
+    tempistica: pesca(payload, 'tempistica'),
+    investitoUae: pesca(payload, 'investito_uae', 'investitoUae'),
     tags
   };
 }
@@ -185,6 +204,7 @@ export default async function handler(req, res) {
       temperatura: 'hot',
       fonte: lead.fonte,
       note: lead.note,
+      budget_dichiarato: lead.budgetFascia,
       cliente_id: cliente.id,
       inserted_by: 'GHL',
       inserted_as: 'admin',

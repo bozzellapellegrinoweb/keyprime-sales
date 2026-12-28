@@ -128,6 +128,13 @@ aperto su un indirizzo pubblico.
   (`git diff origin/main -- file | grep '^-'`).
 - **`build/` e `node_modules/` sono tracciati** in git. Prima di committare:
   `git checkout -- build node_modules`.
+- **La coda dell'agente filtra su `agente`, non su `assegnato_a`.**
+  `mySales` in `App.js` e' `sales.filter(s => s.agente === user.nome)`, mentre
+  RLS e `sales_visibili()` lasciano passare anche `assegnato_a`. Un lead con
+  solo `assegnato_a` arriva al browser e **non compare** in elenco: sembra un
+  problema di permessi e non lo e'. La catena vera regge perche'
+  `app_assign_round_robin` scrive tutti e due (`agente = coalesce(nullif(agente,
+  ''), v_scelto)`), ma chi inserisce un lead a mano in SQL deve ricordarsene.
 - **Lo strumento `execute_sql` di Supabase va in timeout** sui blocchi lunghi
   (`do $$ ... $$`, tabelle temporanee). Le istruzioni brevi passano. Conviene
   spezzare.
@@ -266,14 +273,23 @@ motivo per cui il giro preferisce andarseli a prendere invece di aspettare un
 webhook. I campi nascosti servirebbero solo se un giorno i lead arrivassero da
 un workflow GHL che mappa campo per campo — cioe' la strada che qui non si usa.
 
-Quello che invece resta da sistemare: le risposte di qualificazione arrivano
-nel portale come **nota in testo libero senza etichette**. `aPayload()` prende
-i `customFields` e li incolla con ` · ` (e scarta i valori di 2 caratteri o
-meno, quindi un "Si" sparisce). L'agente legge "Acquisto · Villa · Oltre 5M
-AED · Subito 1-3 mesi" senza sapere quale risposta e' quale, e il budget —
-che e' il campo piu' utile per decidere chi chiamare prima — non finisce in
-nessun campo strutturato. Gli id dei campi sono ora noti, e si ricavano dal widget pubblico senza
-l'API (verificato il 28/12, col connettore ripuntato altrove):
+Le risposte di qualificazione **ora arrivano etichettate** (28/12). Prima
+`aPayload()` incollava i `customFields` con ` · ` e basta, quindi l'agente
+leggeva "Acquisto · Villa · Oltre 5M AED · Subito 1-3 mesi" senza sapere
+quale risposta fosse quale, e un "Si" spariva perche' il filtro scartava i
+valori di due caratteri o meno. Adesso `leggiQualifica()` in `pull-lead.mjs`
+mappa i cinque id a etichette e la nota si legge
+"Scopo: Acquisto · Tipologia: Villa · Budget: Oltre 5M AED · Tempistica:
+Subito 1-3 mesi · Gia' investito negli UAE: Si". Un id non in tabella non si
+perde: finisce in coda come testo libero, col filtro sui valori corti che li'
+ha ancora senso.
+
+Resta **una riga sola**, non a capo: la mail all'agente passa la nota a
+`riga('Richiesta', ...)`, che non manda a capo. Etichettarla risolve il
+problema vero (quale risposta e' quale) senza toccare come si impagina.
+
+Gli id si ricavano dal widget pubblico del modulo senza l'API (verificato il
+28/12, col connettore ripuntato altrove):
 
 | Chiave | Id del campo |
 |---|---|
@@ -283,13 +299,30 @@ l'API (verificato il 28/12, col connettore ripuntato altrove):
 | `tempistica` | `HtC3w50cGMIlb4p9i98W` |
 | `hai_gi_investito_negli_uae` | `mYKJ5NqenpSmemIs91sn` |
 
-Mapparli a etichette e' un lavoro contenuto. **Il budget pero' non va su
-`sales.valore`**: qui c'era scritto il contrario, ed era sbagliato. Quella
-colonna alimenta le commissioni (`src/lib/commissioni.js:75` e
-`src/lib/leads.js:268`: `Number(lead.valore || 0) * (lead.commission_pct || 5)
-/ 100`), quindi una fascia dichiarata diventerebbe una commissione inventata su
-un lead che non ha venduto niente -- "niente numeri finti" presa nel punto
-peggiore. Serve una colonna dedicata, che non c'e' ancora.
+**Il budget non va su `sales.valore`**: qui c'era scritto il contrario, ed era
+sbagliato. Quella colonna alimenta le commissioni (`src/lib/commissioni.js:75`
+e `src/lib/leads.js:268`: `Number(lead.valore || 0) * (lead.commission_pct ||
+5) / 100`), quindi una fascia dichiarata diventerebbe una commissione inventata
+su un lead che non ha venduto niente -- "niente numeri finti" presa nel punto
+peggiore.
+
+La colonna dedicata ora c'e': **`sales.budget_dichiarato`**, di testo, scritta
+dal webhook da `budget_fascia`. E' testo di proposito: "Oltre 5M AED" non ha un
+limite superiore, e inventargliene uno sarebbe un numero finto in un campo che
+sembra un dato. `clienti.budget_max`, che e' numerico, resta per gli importi
+veri e la fascia non ci entra (il webhook accetta solo cifre, verificato).
+Visibile nella scheda del lead, scheda "Dati", solo quando c'e'.
+
+**Trappola gia' pagata: una colonna nuova su `sales` non arriva al portale.**
+Il portale non legge la tabella, legge `sales_visibili()`, che restituisce la
+vista `sales_with_commissions`, e quella vista ha l'elenco delle colonne
+scritto per esteso (in Postgres un `select s.*` si espande alla creazione).
+Finche' non si rifa' la vista, la colonna c'e' nel database e non esiste per
+l'interfaccia. `create or replace view` che **aggiunge in coda** passa e
+conserva i permessi -- verificato: dopo il rifacimento `anon` e
+`authenticated` restano senza `select` sulla vista. E' anche il motivo per cui
+`canale`, `campagna`, gli `utm_*` e `ad_id`, che stanno su `sales` dal giro dei
+lead, nel portale non si vedono: non sono nella vista.
 
 ## La landing delle campagne e' viva: il 403 era lo User-Agent
 
@@ -336,6 +369,27 @@ Un giro fallito adesso lascia una riga in `ghl_sync_log` con evento
 `pull_lead_cron` ed esito `errore`. Senza, "non ha trovato lead" e "non e'
 partito" restano indistinguibili — l'equivoco che e' costato tre settimane.
 
+### Dove sta la verifica del cron, al 28/12 sera
+
+Chiuso: la **Vercel Authentication** era la causa vera delle tre settimane
+senza lead (i cron chiamano l'URL `.vercel.app` del deployment, che la
+"Standard Protection" copriva, quindi 401 dal bordo prima che la funzione
+girasse). `ssoProtection` ora e' `{"deploymentType":"preview"}` e l'URL del
+deployment di produzione risponde dalla funzione, non dal bordo: provato, da'
+`{"error":"Sessione non valida o scaduta"}` con 401 della funzione, non la
+pagina di Vercel.
+
+Non ancora verificato: **che Vercel firmi davvero** con
+`Authorization: Bearer <CRON_SECRET>`. Non si puo' provare a comando, si vede
+solo a cron scattato. La prova e' `app_settings.ghl_pull.ultimo_giro_iso`
+**fra le 06:37 e le 07:37 UTC** del giorno dopo. Attenzione a non leggerci
+dentro quello che non c'e': il 28/12 il campo segnava **13:28 UTC**, che non e'
+il cron ma la chiamata a mano della sessione precedente, sette minuti prima del
+deploy delle 13:35. Un orario qualsiasi non e' una prova di vita; nemmeno un
+browser col portale aperto lo e' (quel giorno l'ultima `app_sessions.last_seen_at`
+era delle 07:13). Se all'ora giusta non si e' mosso, Vercel non firma: si
+cancella `CRON_SECRET` e si ridistribuisce, che riaccende il ripiego.
+
 ## Cosa resta aperto
 
 1. **Notifiche che leggono i recapiti dal browser** (sopra): finche' ci sono,
@@ -352,11 +406,25 @@ partito" restano indistinguibili — l'equivoco che e' costato tre settimane.
    `lead_registrations`: se il rientro da GHL non e' attivo, nell'Inbox del
    portale non compare.
 6. **Token GHL** passato in chat: da rigenerare.
-6-bis. **Variabili d'ambiente mancanti su Vercel** (verificato il 26/12
-   interrogando la produzione, non dedotto):
-   - **`KP_JOB_SECRET` non c'e'**: `/api/followup-reminders` risponde
-     `{"error":"KP_JOB_SECRET non configurata"}`. Il cron notturno passa
-     quindi solo dal ripiego su `x-vercel-cron` in `checkCron`.
+6-bis. **Variabili d'ambiente su Vercel** (riletto il 28/12 dall'API del
+   progetto, non dedotto: `GET /v10/projects/<id>/env`):
+   - **`CRON_SECRET` c'e'**, sola produzione, scritta il 28/12. Da quel
+     momento il ripiego su `x-vercel-cron` e' spento, e infatti quella
+     intestazione falsificata prende 401 — provato sia sull'URL `.vercel.app`
+     del deployment sia su `portal.keyprimere.com`.
+   - **`KP_JOB_SECRET` non c'e'**, quindi i due workflow GitHub (rete di
+     sicurezza, `.github/workflows/`) falliscono tutti: `gh api .../actions/runs`
+     li da' `failure` uno dopo l'altro. Per accenderli va messa **con lo stesso
+     valore** in due posti, nelle env di produzione su Vercel e nei secret del
+     repository, e la produzione va ridistribuita (una variabile nuova entra
+     solo nei deployment successivi). Ora e' **sicuro** aggiungerla: con
+     CRON_SECRET presente, `checkCron` prova prima il bearer, quindi il cron
+     di Vercel continua a passare. Era la trappola di prima, quando
+     CRON_SECRET non c'era.
+   - **Promemoria sul `*/10` di GitHub**: i workflow schedulati di un repo
+     pubblico non partono ogni dieci minuti. Misurato il 28/12 sulle corse
+     vere: 18:36, 22:39, 02:24, 10:10, 20:54 — ore di distanza, non minuti.
+     Resta una rete di sicurezza, non un sostituto di un cron puntuale.
    - **`PF_API_KEY` non c'e'**: `/api/sync-projects` risponde 500
      `PF_API_KEY non configurata` e muore prima di scrivere qualsiasi cosa.
      `pf_projects` ha 3170 righe tutte ferme al **20 ottobre 03:00 UTC** —
