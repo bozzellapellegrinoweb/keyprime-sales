@@ -533,3 +533,21 @@ Supera quanto scritto sopra su "nessun numero" e "nessun canale WhatsApp".
 - Nessun funnel: c'e' un solo sito web in GHL, non ce ne sono per agente.
 - Il giro dei lead salta i contatti col tag `kp-portale` (commit fb466c83, in
   produzione): prima una vendita rientrava come lead e partiva la conferma.
+
+## WhatsApp all'agente assegnato e prove (29/12, pomeriggio italiano)
+
+- Mail "Ti chiama" del portale: c'e' il pulsante WhatsApp dell'agente assegnato
+  (numero da `user_credentials.telefono`), commit 6ff51070 su `main`. Visto in GHL.
+- Nuovo workflow GHL "WhatsApp agente assegnato (nuovi lead)", pubblicato
+  (848a1bfb-8f25-4241-ae84-ef503e8b92ed): due trigger "Contatto aggiornato"
+  (utente assegnato diventa Giovanni o Alessandro), condizione tag non include
+  `kp-portale`, template `keyprime_contatto_agente`. Uno solo per tutti e due,
+  perche' il template usa `{{user.first_name}}` e `{{user.calendar_link}}`.
+- Workflow principale: tolto il pulsante WhatsApp con il numero sbagliato dalla
+  mail. Resta la riga "Numero diretto" con lo stesso numero, da decidere.
+- Due prove dal ramo `/dubai`: una a Giovanni, una ad Alessandro, opportunita'
+  create, WhatsApp consegnati. **Il link di prenotazione nel WhatsApp esce
+  vuoto**: in Impostazioni > Utenti il campo "Calendario" dei due agenti non e'
+  selezionato. In attesa del si' per impostarlo.
+- L'importazione a portale aperto puo' fermarsi se la scheda resta in secondo
+  piano: ricaricando il portale riparte.
