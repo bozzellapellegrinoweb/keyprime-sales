@@ -118,6 +118,11 @@ export function leggiQualifica(customFields) {
   return { valori, nota: pezzi.join(' · ') || null };
 }
 
+// Il tag lo mette /api/ghl/sync-contact su tutto quello che spinge in GHL.
+export function creatoDalPortale(c) {
+  return Array.isArray(c.tags) && c.tags.includes('kp-portale');
+}
+
 // Da scheda contatto GHL al corpo che /api/ghl/webhook sa gia' leggere.
 // Esportata per poterla provare su schede vere senza creare lead.
 export function aPayload(c) {
@@ -268,6 +273,15 @@ export async function eseguiGiro(supabase) {
   let avanzamento = sentinella;
 
   for (const c of contatti) {
+    // Creato dal portale (vendita o lead inserito a mano): il portale ce l'ha
+    // gia'. Reimportarlo aprirebbe un doppione e manderebbe la conferma
+    // "ti chiama l'agente" a un cliente esistente (successo il 29/12).
+    if (creatoDalPortale(c)) {
+      esiti.push({ id: c.id, esito: 'saltato', motivo: 'creato dal portale' });
+      if (c.dateAdded > avanzamento) avanzamento = c.dateAdded;
+      continue;
+    }
+
     // Un contatto senza nessun recapito non e' lavorabile: si salta, ma la
     // sentinella avanza lo stesso, altrimenti lo si ritrova ogni giro.
     if (!c.email && !c.phone) {
