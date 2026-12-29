@@ -289,7 +289,13 @@ colonna alimenta le commissioni (`src/lib/commissioni.js:75` e
 `src/lib/leads.js:268`: `Number(lead.valore || 0) * (lead.commission_pct || 5)
 / 100`), quindi una fascia dichiarata diventerebbe una commissione inventata su
 un lead che non ha venduto niente -- "niente numeri finti" presa nel punto
-peggiore. Serve una colonna dedicata, che non c'e' ancora.
+peggiore.
+
+La colonna dedicata **c'e' gia'**: `sales.budget_dichiarato` (e accanto
+`sales.obiettivo`). Qui era scritto che mancava: sbagliato, verificato il
+29/12. Non serve nessuna migrazione. Nessuna riga di codice pero' le legge o
+le scrive: qualcuno le ha create e mai collegate, quindi il lavoro e' solo
+mappare le risposte e scriverci dentro.
 
 ## La landing delle campagne e' viva: il 403 era lo User-Agent
 
