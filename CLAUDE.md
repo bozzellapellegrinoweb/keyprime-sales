@@ -519,3 +519,17 @@ UTC e ha scritto "pull-lead dal cron: 0 lead nuovi su 0 trovati". Vercel firma
 con `CRON_SECRET`, che NON va cancellata. Supera quanto scritto sopra sul cron
 "non verificato". `ultimo_giro_iso` non basta come prova, perche' il portale
 aperto lo sovrascrive (quel giorno alle 07:32).
+
+## GHL, stato letto nel browser il 29/12 (pomeriggio di Dubai)
+
+Supera quanto scritto sopra su "nessun numero" e "nessun canale WhatsApp".
+
+- WhatsApp e' collegato: un numero statunitense ("Sarah Keyprime"), account
+  approvato, verifica Meta Business non fatta. Due modelli attivi:
+  `keyprime_contatto_agente` e `keyprime_promemoria_call`. Nessun flusso li usa.
+- Il pulsante WhatsApp della mail di conferma GHL punta a un numero che non
+  risulta su WhatsApp. I numeri dei due agenti sono ora in `user_credentials`.
+- La notifica interna del flusso va a un indirizzo fisso, non all'agente.
+- Nessun funnel: c'e' un solo sito web in GHL, non ce ne sono per agente.
+- Il giro dei lead salta i contatti col tag `kp-portale` (commit fb466c83, in
+  produzione): prima una vendita rientrava come lead e partiva la conferma.
