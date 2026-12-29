@@ -321,6 +321,9 @@ export default async function handler(req, res) {
             pipelineStageId: utente.ghl_stadio_iniziale_id,
             nome: `${nominativo} — ${sale.progetto}`,
             contactId: lead.ghlContactId,
+            // Il titolare della scheda: senza, l'agente compare solo come
+            // follower e i filtri per titolare non lo trovano.
+            assignedTo: utente.ghl_user_id,
             valore: 0
           });
           const oppId = opp?.opportunity?.id || opp?.id || null;

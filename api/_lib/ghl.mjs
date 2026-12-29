@@ -76,13 +76,14 @@ export function addContactTags(contactId, tags) {
 
 // --- Opportunita' -----------------------------------------------------------
 
-export function createOpportunity({ pipelineId, pipelineStageId, nome, contactId, valore, status = 'open' }) {
+export function createOpportunity({ pipelineId, pipelineStageId, nome, contactId, valore, assignedTo, status = 'open' }) {
   const body = {
     pipelineId,
     locationId: GHL_LOCATION_ID,
     name: nome,
     status,
     contactId,
+    assignedTo: assignedTo || undefined,
     pipelineStageId: pipelineStageId || undefined,
     monetaryValue: valore ? Number(valore) : undefined
   };
