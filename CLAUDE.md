@@ -511,3 +511,11 @@ cancella `CRON_SECRET` e si ridistribuisce, che riaccende il ripiego.
   trigger del primo flusso email di GHL. Il vecchio modulo resta attivo.
 - La landing `/dubai` (ramo `claude/landing-dubai`, anteprima) usa il modulo
   breve e dice "pagamento dilazionato": supera la regola di non nominare i piani.
+
+## Cron verificato (29/12)
+
+Dai log di Vercel: `/api/followup-reminders` e' partito il 29/12 alle 06:37:07
+UTC e ha scritto "pull-lead dal cron: 0 lead nuovi su 0 trovati". Vercel firma
+con `CRON_SECRET`, che NON va cancellata. Supera quanto scritto sopra sul cron
+"non verificato". `ultimo_giro_iso` non basta come prova, perche' il portale
+aperto lo sovrascrive (quel giorno alle 07:32).
