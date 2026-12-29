@@ -20,7 +20,7 @@
 // lead aperto per lo stesso cliente nell'ultima ora) impedisce il doppio.
 
 import { serviceClient } from '../_lib/supabase.mjs';
-import { requireSession, checkCron } from '../_lib/auth.mjs';
+import { requireSession, checkCron, checkSecret } from '../_lib/auth.mjs';
 import { contattiDopo, ghlConfigured, logSync } from '../_lib/ghl.mjs';
 import { APP_URL } from '../_lib/notify.mjs';
 
@@ -337,7 +337,10 @@ export default async function handler(req, res) {
   // Due porte: il cron col suo segreto, oppure una sessione del portale.
   // Il giro e' idempotente (la sentinella avanza solo su cio' che e' stato
   // elaborato), quindi chiunque sia dentro puo' farlo scattare senza danni.
-  if (!checkCron(req).ok) {
+  // Terza porta: il workflow di GHL che "sveglia" il giro quando arriva un
+  // modulo. Non passa dati: il contatto lo legge il portale, come sempre, cosi'
+  // restano attribuzione e controllo dei doppioni.
+  if (!checkCron(req).ok && !checkSecret(req, 'GHL_WEBHOOK_SECRET').ok) {
     const utente = await requireSession(req, res, supabase);
     if (!utente) return;
   }
