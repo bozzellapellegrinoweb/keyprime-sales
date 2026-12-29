@@ -268,7 +268,7 @@ export default async function handler(req, res) {
       // service_role, che la legge senza problemi.
       const { data } = await supabase
         .from('user_credentials')
-        .select('username, email, ghl_calendario_url, ghl_user_id, ghl_pipeline_id, ghl_stadio_iniziale_id')
+        .select('username, email, telefono, ghl_calendario_url, ghl_user_id, ghl_pipeline_id, ghl_stadio_iniziale_id')
         .eq('nome', agente).maybeSingle();
       utente = data;
 
@@ -371,9 +371,16 @@ export default async function handler(req, res) {
       const link = utente?.ghl_calendario_url || null;
       const suZona = lead.zona ? ` su <strong>${lead.zona}</strong>` : '';
 
+      // Il WhatsApp e' quello dell'agente assegnato, da user_credentials: senza
+      // numero il pulsante non compare, meglio niente che un numero sbagliato.
+      const numeroWa = String(utente?.telefono || '').replace(/\D/g, '');
+      const whatsapp = agente && numeroWa
+        ? `<p style="margin:18px 0 0"><a href="https://wa.me/${numeroWa}?text=${encodeURIComponent(`Ciao ${agente.split(' ')[0]}, ho compilato il modulo KeyPrime e vorrei parlare con te.`)}" style="display:inline-block;background:#0f7a3d;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px">Scrivi a ${agente.split(' ')[0]} su WhatsApp</a></p>`
+        : '';
+
       const corpo = agente
         ? `<p style="margin:0 0 14px">Della tua richiesta${suZona} si occupa <strong>${agente}</strong>: ti chiama entro ${ore} ore al numero che ci hai lasciato.</p>
-           ${link ? `<p style="margin:0">Se preferisci scegliere tu quando sentirvi, puoi fissare una call di 30 minuti quando ti è comodo.</p>` : ''}`
+           ${link ? `<p style="margin:0">Se preferisci scegliere tu quando sentirvi, puoi fissare una call di 30 minuti quando ti è comodo.</p>` : ''}${whatsapp}`
         : `<p style="margin:0 0 14px">Grazie per averci scritto: abbiamo ricevuto la tua richiesta${suZona}.</p>
            <p style="margin:0">Un nostro consulente ti contatterà a breve al numero che ci hai lasciato.</p>`;
 
