@@ -495,3 +495,19 @@ cancella `CRON_SECRET` e si ridistribuisce, che riaccende il ripiego.
    70% di default e gli calcola commissione nulla.
 8. **Dati del Calcolatore ROI** fermi al 2024-2025, e le zone di Fujairah sono
    dichiarate stime.
+
+## Sveglia da GHL e modulo breve (29/12)
+
+- `/api/ghl/pull-lead` accetta anche `x-kp-secret` = `GHL_WEBHOOK_SECRET`: GHL
+  puo' svegliare il giro appena arriva un modulo. In produzione; la chiamata
+  col segreto non e' ancora provata.
+- Flusso GHL "Avvisa il portale (nuovi lead)": modulo inviato, attesa 2 minuti,
+  webhook. E' in BOZZA: va incollato il segreto nell'intestazione e poi
+  pubblicato.
+- Le email ai lead e di marketing restano in GHL (scelta del titolare). Il
+  portale raccoglie i lead e calcola le vendite. Da chiarire: anche il portale
+  manda una conferma al lead, quindi puo' arrivarne doppia.
+- Modulo breve `Z47fyeWfpVjdIjEgoudg` (scopo, budget, contatti), aggiunto al
+  trigger del primo flusso email di GHL. Il vecchio modulo resta attivo.
+- La landing `/dubai` (ramo `claude/landing-dubai`, anteprima) usa il modulo
+  breve e dice "pagamento dilazionato": supera la regola di non nominare i piani.
